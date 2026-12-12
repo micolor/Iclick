@@ -140,6 +140,8 @@
   `/Applications/Xcode.app`（否则会拿 16.4 的编译器去配 26.x 的 SDK）。
 - 扩展里判断是否输出 debug 日志改用 `OSLog.isEnabled(type:)`：`Logger.isEnabled`
   是 SDK 26.5 才有的接口，Xcode 26.3（SDK 26.2）下编译失败。
+- 启动时的扩展检测把 `self` 留在 MainActor 的 `Task` 里，只有 `pluginkit` 静态检测
+  放进 detached 任务；Swift 6.2 下不再报 `sending 'self' risks causing data races`。
 - 更新包签名校验不再在 Team ID 缺失时放行：当前应用或新包任一边读不到 Team ID
   都拒绝安装（ad-hoc 签名包无法绕过）。
 - 文件类型、常用 App、右键菜单三个「重置」都加了确认框；重置右键菜单同时清除

@@ -418,13 +418,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 主检测：FIFinderSyncController 是本地状态查询，很快
         guard !FIFinderSyncController.isExtensionEnabled else { return }
 
-        Task.detached(priority: .utility) { [weak self] in
-            let enabled = Self.pluginkitReportsExtensionEnabled()
+        // 只让 detached 任务做静态检测；self 留在 MainActor 的 Task 里，
+        // 避免 Swift 6.2 报 "sending 'self' risks causing data races"。
+        Task { @MainActor [weak self] in
+            let enabled = await Task.detached(priority: .utility) {
+                Self.pluginkitReportsExtensionEnabled()
+            }.value
             guard !enabled else { return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            await MainActor.run {
-                self?.showExtensionGuide()
-            }
+            self?.showExtensionGuide()
         }
     }
 
