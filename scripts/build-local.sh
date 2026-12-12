@@ -331,11 +331,17 @@ xattr -dr com.apple.quarantine "$INSTALL_PATH" 2>/dev/null || true
 # 重新注册，避免 stale 副本导致右键菜单出现两次
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-# 先注销 DerivedData 里旧构建的注册。同一个 bundle id 有多个副本时，
-# LaunchServices 可能把 open / 扩展拉起主应用解析到旧副本 —— 两份进程读写同一份
-# SharedSettings.plist，就会出现「扩展菜单里有、点了没反应」。
-for stale in "$HOME"/Library/Developer/Xcode/DerivedData/IClick-*/Build/Products/*/Iclick.app; do
-    [ -d "$stale" ] && "$LSREGISTER" -u "$stale" 2>/dev/null || true
+# 先注销并删除旧构建的 .app。同一个 bundle id 有多个副本时，LaunchServices 可能把
+# open / 扩展拉起主应用解析到旧副本 —— 两份进程读写同一份 SharedSettings.plist，
+# 就会出现「扩展菜单里有、点了没反应」。
+# 只注销还不够：Spotlight 会继续索引磁盘上的旧 .app，本地搜索里会出现第二个
+# Iclick.app。构建产物可重建，所以直接删除。
+for stale in \
+    "$HOME"/Library/Developer/Xcode/DerivedData/IClick-*/Build/Products/*/Iclick.app \
+    /private/tmp/iclick-dd/Build/Products/*/Iclick.app; do
+    [ -d "$stale" ] || continue
+    "$LSREGISTER" -u "$stale" 2>/dev/null || true
+    rm -rf "$stale"
 done
 
 "$LSREGISTER" -f -R -trusted "$INSTALL_PATH"

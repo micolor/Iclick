@@ -19,11 +19,15 @@
 
 ```bash
 # 构建（本机签名）
-xcodebuild -project IClick.xcodeproj -scheme IClick -destination 'platform=macOS' build
+# 必须用 /tmp 下的派生目录：默认 DerivedData 里的 Iclick.app 会被 Spotlight /
+# LaunchServices 收录，本地搜索和 Finder 菜单里会多出一个副本。
+xcodebuild -project IClick.xcodeproj -scheme IClick \
+  -destination 'platform=macOS' -derivedDataPath /tmp/iclick-dd build
 
 # 无签名构建（与 CI 一致）
 xcodebuild -project IClick.xcodeproj -scheme IClick \
-  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+  -destination 'platform=macOS' -derivedDataPath /tmp/iclick-dd \
+  CODE_SIGNING_ALLOWED=NO build
 
 # 纯逻辑回归测试（不需要跑 App；CI 也跑这一份）
 ./scripts/smoke-test.sh
@@ -203,7 +207,8 @@ scripts/                    # build-local / smoke-test / collect-diagnostics
 
 ```bash
 xcodebuild -project IClick.xcodeproj -scheme IClick \
-  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+  -destination 'platform=macOS' -derivedDataPath /tmp/iclick-dd \
+  CODE_SIGNING_ALLOWED=NO build
 ./scripts/smoke-test.sh
 ```
 

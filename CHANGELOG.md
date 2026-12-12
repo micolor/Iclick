@@ -128,6 +128,10 @@
 
 ### Fixed
 
+- 本地用默认 DerivedData 跑 `xcodebuild` 后，构建产物会被 Spotlight /
+  LaunchServices 收录，本地搜索里出现第二个 `Iclick.app`，也可能让右键菜单重复。
+  验证命令改用 `/tmp/iclick-dd`；`build-local.sh` 安装时注销并删除旧构建副本
+  （只注销不够，Spotlight 仍会索引磁盘上的 .app）。
 - CI 构建失败：`macos-15` runner 默认 Xcode 16.4（Swift 6.1），与工程的
   Swift 6.2 / `objectVersion = 90` 不匹配，`xcodebuild` 以 exit code 65 退出。
   CI 固定到镜像自带的 Xcode 26.3，失败时把关键错误回显成 annotation；工程本身
