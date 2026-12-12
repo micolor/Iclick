@@ -98,6 +98,59 @@ public class Utils {
         return groupDir.appendingPathComponent("CustomIcons")
     }
 
+    // MARK: - 自定义图标缓存
+
+    /// 自定义图标文件（用户从设置里选的图片）的「路径 + mtime」缓存。
+    ///
+    /// 设置列表在开关切换 / 拖拽排序时整屏重绘，Finder 每次重建菜单也会取图标；
+    /// 原来这三处都是 `NSImage(contentsOfFile:)`，每次同步读盘 + 解码。
+    /// 文件内容变了 mtime 就变，同一路径不会把旧图复用给新文件。
+    private final class IconCache: @unchecked Sendable {
+        private let limit: Int
+        private let lock = NSLock()
+        private var images: [String: NSImage] = [:]
+        private var order: [String] = []
+
+        init(limit: Int) {
+            self.limit = limit
+        }
+
+        func image(for key: String) -> NSImage? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let image = images[key] else { return nil }
+            if let idx = order.firstIndex(of: key) { order.remove(at: idx) }
+            order.append(key)
+            return image
+        }
+
+        func insert(_ image: NSImage, for key: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            images[key] = image
+            order.removeAll { $0 == key }
+            order.append(key)
+            while order.count > limit {
+                images.removeValue(forKey: order.removeFirst())
+            }
+        }
+    }
+
+    /// 正常配置远达不到这个量；上限只为防止长时间运行后无界增长。
+    private static let customIconCache = IconCache(limit: 64)
+
+    /// 读取用户自定义的图标文件，按「路径 + 修改时间」缓存解码结果。
+    /// 返回 nil 表示文件不存在或读不出图片（调用方自行回退）。
+    static func customIcon(forPath path: String) -> NSImage? {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+        let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let key = "\(path):\(mtime)"
+        if let cached = customIconCache.image(for: key) { return cached }
+        guard let image = NSImage(contentsOfFile: path) else { return nil }
+        customIconCache.insert(image, for: key)
+        return image
+    }
+
     // MARK: - SF Symbol 着色渲染缓存
 
     /// 着色 SF Symbol（分层 / palette 渲染）的结果缓存。

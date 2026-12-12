@@ -54,33 +54,77 @@ final class DiagnosticLog: @unchecked Sendable {
         write("---- launch pid=\(ProcessInfo.processInfo.processIdentifier) bundle=\(Bundle.main.bundleURL.path) ----")
     }
 
+    /// 常驻写句柄。只在 `queue` 上访问。
+    ///
+    /// 原实现每写一行都 `FileHandle(forWritingTo:)` + `attributesOfItem` +
+    /// `close`，一次动作 2~3 行日志就是 6~9 次系统调用。这里保持句柄常开，
+    /// 每行只用 `seekToEndOfFile()` 拿当前大小（同时能看到崩溃路径从另一个
+    /// 句柄追加的内容，不会覆盖它），轮转时才关闭/移动/重开。
+    private var handle: FileHandle?
+    /// 每 N 行确认一次日志文件还在：文件被外部删除后，常驻句柄会指向
+    /// 已解除链接的 inode，之后写入的内容在磁盘上再也看不到。
+    private var writesSinceExistCheck = 0
+
     /// 异步追加一行。不要在信号处理函数里调用（信号上下文里 Foundation 不安全）。
     func write(_ message: String) {
         let url = fileURL
         let cap = maxBytes
         // 只在串行 queue 上使用，因此不需要额外加锁
         let formatter = self.formatter
-        queue.async {
+        queue.async { [self] in
             let line = "[\(formatter.string(from: Date()))] \(message)\n"
-
-            let fm = FileManager.default
-            if let attrs = try? fm.attributesOfItem(atPath: url.path),
-               let size = attrs[.size] as? UInt64,
-               size > cap {
-                let backup = url.appendingPathExtension("1")
-                try? fm.removeItem(at: backup)
-                try? fm.moveItem(at: url, to: backup)
-            }
-
             guard let data = line.data(using: .utf8) else { return }
-            if let handle = try? FileHandle(forWritingTo: url) {
-                defer { try? handle.close() }
-                handle.seekToEndOfFile()
-                handle.write(data)
-            } else {
+
+            guard let output = ensureHandle() else {
+                try? data.write(to: url, options: .atomic)
+                return
+            }
+            if output.seekToEndOfFile() > cap {
+                rotateLog()
+            }
+            guard let output = ensureHandle() else {
+                try? data.write(to: url, options: .atomic)
+                return
+            }
+            do {
+                try output.write(contentsOf: data)
+            } catch {
+                // 句柄失效（文件被删除、磁盘只读等）：关掉，下次重开；本次尽量落盘。
+                try? output.close()
+                handle = nil
                 try? data.write(to: url, options: .atomic)
             }
         }
+    }
+
+    /// 只在 `queue` 上调用：按需打开常驻写句柄。
+    private func ensureHandle() -> FileHandle? {
+        if let handle {
+            writesSinceExistCheck += 1
+            if writesSinceExistCheck < 64 {
+                return handle
+            }
+            writesSinceExistCheck = 0
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                return handle
+            }
+            try? handle.close()
+            self.handle = nil
+        }
+        if !FileManager.default.fileExists(atPath: fileURL.path) {
+            FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        }
+        handle = try? FileHandle(forWritingTo: fileURL)
+        return handle
+    }
+
+    /// 只在 `queue` 上调用：把超限文件移到 `.1`，下次写入时重新建文件。
+    private func rotateLog() {
+        try? handle?.close()
+        handle = nil
+        let backup = fileURL.appendingPathExtension("1")
+        try? FileManager.default.removeItem(at: backup)
+        try? FileManager.default.moveItem(at: fileURL, to: backup)
     }
 
     /// 同步追加（只给未捕获异常处理器用；正常路径请用 write）。

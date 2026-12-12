@@ -31,12 +31,12 @@ echo "==> 编译 smoke tests ($ARCH, SDK $(basename "$SDK"))"
     "$REPO_ROOT/Tests/main.swift" \
     "$REPO_ROOT/IClick/Shared/Constants.swift" \
     "$REPO_ROOT/IClick/Shared/AppLogger.swift" \
-    "$REPO_ROOT/IClick/Shared/StringExtension.swift" \
+    "$REPO_ROOT/IClick/Shared/SharedSettings.swift" \
     "$REPO_ROOT/IClick/Shared/Utils.swift" \
     "$REPO_ROOT/IClick/Shared/Messager.swift" \
     "$REPO_ROOT/IClick/Shared/DiagnosticLog.swift" \
     "$REPO_ROOT/IClick/Shared/MessageDeduplicator.swift" \
-    "$REPO_ROOT/IClick/Shared/UpdateAsset.swift" \
+    "$REPO_ROOT/IClick/Services/UpdateAsset.swift" \
     "$REPO_ROOT/IClick/Model/RCBase.swift"
 
 echo "==> 运行"

@@ -22,14 +22,10 @@
 		5C158AA92BC64654006EC625 /* GeneralSettingsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C158AA82BC64654006EC625 /* GeneralSettingsTabView.swift */; };
 		5C34BAA52D943AF100CF8128 /* Utils.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C34BAA42D943AF100CF8128 /* Utils.swift */; };
 		5C34BAA62D943AF100CF8128 /* Utils.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C34BAA42D943AF100CF8128 /* Utils.swift */; };
-		5C4039F42E8F717A00AE4091 /* ModelContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4039F32E8F716F00AE4091 /* ModelContainer.swift */; };
-		5C4039F52E8F717A00AE4091 /* ModelContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4039F32E8F716F00AE4091 /* ModelContainer.swift */; };
-		5C4039F72E8F723200AE4091 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4039F62E8F722E00AE4091 /* Models.swift */; };
-		5C4039F82E8F723200AE4091 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4039F62E8F722E00AE4091 /* Models.swift */; };
 		5C4288662BDA5536000C0828 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4288652BDA5536000C0828 /* AppLogger.swift */; };
 		5C50D25A2BBED0FE00DF31AA /* AboutSettingsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C50D2592BBED0FE00DF31AA /* AboutSettingsTabView.swift */; };
-		5C50D2822BBFB33200DF31AA /* StringExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C50D2812BBFB33200DF31AA /* StringExtension.swift */; };
-		5C50D2922BBFD11100DF31AA /* StringExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C50D2812BBFB33200DF31AA /* StringExtension.swift */; };
+		5C50D2822BBFB33200DF31AA /* SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C50D2812BBFB33200DF31AA /* SharedSettings.swift */; };
+		5C50D2922BBFD11100DF31AA /* SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C50D2812BBFB33200DF31AA /* SharedSettings.swift */; };
 		5C55BF1E2E902CF200943825 /* FinderSyncExt.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5C119D302BBEA9AC00B2D7C4 /* FinderSyncExt.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5C5CAB8B2E7FAF22001C5D58 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5CAB8A2E7FAF1D001C5D58 /* Updater.swift */; };
 		5C5CAB8E2E7FE631001C5D58 /* UpdaterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5CAB8D2E7FE5BB001C5D58 /* UpdaterView.swift */; };
@@ -118,12 +114,10 @@
 		5C158AA82BC64654006EC625 /* GeneralSettingsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsTabView.swift; sourceTree = "<group>"; };
 		5C1DA5B02BC59978004F88BC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5C34BAA42D943AF100CF8128 /* Utils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utils.swift; sourceTree = "<group>"; };
-		5C4039F32E8F716F00AE4091 /* ModelContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelContainer.swift; sourceTree = "<group>"; };
-		5C4039F62E8F722E00AE4091 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		5C4288652BDA5536000C0828 /* AppLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
 		5C50D2542BBEB27900DF31AA /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		5C50D2592BBED0FE00DF31AA /* AboutSettingsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutSettingsTabView.swift; sourceTree = "<group>"; };
-		5C50D2812BBFB33200DF31AA /* StringExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringExtension.swift; sourceTree = "<group>"; };
+		5C50D2812BBFB33200DF31AA /* SharedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSettings.swift; sourceTree = "<group>"; };
 		5C5CAB8A2E7FAF1D001C5D58 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		5C5CAB8D2E7FE5BB001C5D58 /* UpdaterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterView.swift; sourceTree = "<group>"; };
 		5C68BFE02C6651B80011C096 /* Extension+.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Extension+.swift"; sourceTree = "<group>"; };
@@ -188,20 +182,13 @@
 		5C119D052BBE9B9900B2D7C4 /* IClick */ = {
 			isa = PBXGroup;
 			children = (
-				5C2E563F2DE2DE0200ED66C8 /* Resources */,
-				5C945D042CA51B7A00DABD2C /* Main */,
+				A10A00012EA0000100000001 /* App */,
+				5C50D27D2BBFB1E100DF31AA /* Shared */,
+				A10A00022EA0000100000002 /* Services */,
 				5CDFE3142CA3D5FB00AE6C95 /* Settings */,
 				5C50D2932BBFD17C00DF31AA /* Model */,
+				5C2E563F2DE2DE0200ED66C8 /* Resources */,
 				5C1DA5B02BC59978004F88BC /* Info.plist */,
-				5C50D27D2BBFB1E100DF31AA /* Shared */,
-				5C119D062BBE9B9900B2D7C4 /* IClickApp.swift */,
-				5CA7D0C12E9B100100AABB21 /* AppDelegate+Open.swift */,
-				5CA7D0C12E9B100100AABB23 /* AppDelegate+Clipboard.swift */,
-				5CA7D0C12E9B100100AABB25 /* AppDelegate+Hide.swift */,
-				5CA7D0C12E9B100100AABB27 /* AppDelegate+Delete.swift */,
-				5CA7D0C12E9B100100AABB29 /* AppDelegate+FileActions.swift */,
-				5C945D052CA51B8F00DABD2C /* AppState.swift */,
-				5C119D172BBE9C8F00B2D7C4 /* MenuBarView.swift */,
 				5C119D0C2BBE9B9B00B2D7C4 /* Assets.xcassets */,
 				5C119D112BBE9B9B00B2D7C4 /* IClick.entitlements */,
 				5C119D112BBE9B9B00B2D7C5 /* IClickDebug.entitlements */,
@@ -209,6 +196,32 @@
 				5C7C2D9F2BDD3FE500ED84EF /* Localizable.xcstrings */,
 			);
 			path = IClick;
+			sourceTree = "<group>";
+		};
+		A10A00012EA0000100000001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5C119D062BBE9B9900B2D7C4 /* IClickApp.swift */,
+				5C119D172BBE9C8F00B2D7C4 /* MenuBarView.swift */,
+				5CA7D0C12E9B100100AABB21 /* AppDelegate+Open.swift */,
+				5CA7D0C12E9B100100AABB23 /* AppDelegate+Clipboard.swift */,
+				5CA7D0C12E9B100100AABB25 /* AppDelegate+Hide.swift */,
+				5CA7D0C12E9B100100AABB27 /* AppDelegate+Delete.swift */,
+				5CA7D0C12E9B100100AABB29 /* AppDelegate+FileActions.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A10A00022EA0000100000002 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				5C5CAB8A2E7FAF1D001C5D58 /* Updater.swift */,
+				5C5CAB8D2E7FE5BB001C5D58 /* UpdaterView.swift */,
+				5CFA85732D1477AD0063A6A1 /* LaunchAtLogin.swift */,
+				5C68BFE02C6651B80011C096 /* Extension+.swift */,
+				5CA7D0C12E9B100100AABB07 /* UpdateAsset.swift */,
+			);
+			path = Services;
 			sourceTree = "<group>";
 		};
 		5C119D0E2BBE9B9B00B2D7C4 /* Preview Content */ = {
@@ -242,19 +255,15 @@
 		5C50D27D2BBFB1E100DF31AA /* Shared */ = {
 			isa = PBXGroup;
 			children = (
-				5C5CAB8D2E7FE5BB001C5D58 /* UpdaterView.swift */,
-				5C5CAB8A2E7FAF1D001C5D58 /* Updater.swift */,
-				5C34BAA42D943AF100CF8128 /* Utils.swift */,
+				5C945D052CA51B8F00DABD2C /* AppState.swift */,
 				5CDFE3172CA3D66000AE6C95 /* Constants.swift */,
-				5C50D2812BBFB33200DF31AA /* StringExtension.swift */,
-				5CA7D0C12E9B100100AABB07 /* UpdateAsset.swift */,
+				5C34BAA42D943AF100CF8128 /* Utils.swift */,
+				5C50D2812BBFB33200DF31AA /* SharedSettings.swift */,
 				5CC9F0992BC5445C00AF9B81 /* Messager.swift */,
-				5C4288652BDA5536000C0828 /* AppLogger.swift */,
 				A10C00012E9C000100000001 /* LocalIPC.swift */,
 				A10C00022E9C000100000002 /* DiagnosticLog.swift */,
 				A10C00032E9C000100000003 /* MessageDeduplicator.swift */,
-				5C68BFE02C6651B80011C096 /* Extension+.swift */,
-				5CFA85732D1477AD0063A6A1 /* LaunchAtLogin.swift */,
+				5C4288652BDA5536000C0828 /* AppLogger.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -269,18 +278,9 @@
 		5C50D2932BBFD17C00DF31AA /* Model */ = {
 			isa = PBXGroup;
 			children = (
-				5C4039F62E8F722E00AE4091 /* Models.swift */,
-				5C4039F32E8F716F00AE4091 /* ModelContainer.swift */,
 				5C945D012CA50AAC00DABD2C /* RCBase.swift */,
 			);
 			path = Model;
-			sourceTree = "<group>";
-		};
-		5C945D042CA51B7A00DABD2C /* Main */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Main;
 			sourceTree = "<group>";
 		};
 		5CDFE3142CA3D5FB00AE6C95 /* Settings */ = {
@@ -419,11 +419,10 @@
 				5CFA85742D1477AD0063A6A1 /* LaunchAtLogin.swift in Sources */,
 				5C119D1A2BBE9D5700B2D7C4 /* SettingsView.swift in Sources */,
 				5C5CAB8B2E7FAF22001C5D58 /* Updater.swift in Sources */,
-				5C4039F82E8F723200AE4091 /* Models.swift in Sources */,
 				5C119D182BBE9C8F00B2D7C4 /* MenuBarView.swift in Sources */,
 				5CC9F09A2BC5445C00AF9B81 /* Messager.swift in Sources */,
 				5C4288662BDA5536000C0828 /* AppLogger.swift in Sources */,
-				5C50D2822BBFB33200DF31AA /* StringExtension.swift in Sources */,
+				5C50D2822BBFB33200DF31AA /* SharedSettings.swift in Sources */,
 				5CB470D52CEB7A75009BC725 /* AppsSettingsTabView.swift in Sources */,
 				5C158AA92BC64654006EC625 /* GeneralSettingsTabView.swift in Sources */,
 				5C68BFE12C6651B80011C096 /* Extension+.swift in Sources */,
@@ -437,7 +436,6 @@
 				5CA7D0C12E9B100100AABB26 /* AppDelegate+Hide.swift in Sources */,
 				5CA7D0C12E9B100100AABB28 /* AppDelegate+Delete.swift in Sources */,
 				5CA7D0C12E9B100100AABB2A /* AppDelegate+FileActions.swift in Sources */,
-				5C4039F52E8F717A00AE4091 /* ModelContainer.swift in Sources */,
 				5C34BAA52D943AF100CF8128 /* Utils.swift in Sources */,
 				5CDFE3192CA3D66B00AE6C95 /* Constants.swift in Sources */,
 			);
@@ -446,14 +444,12 @@
 			isa = PBXSourcesBuildPhase;
 			files = (
 				5C119D332BBEA9AC00B2D7C4 /* FinderSyncExt.swift in Sources */,
-				5C4039F72E8F723200AE4091 /* Models.swift in Sources */,
 				5C945D022CA50AC000DABD2C /* RCBase.swift in Sources */,
 				5CDFE3182CA3D66B00AE6C95 /* Constants.swift in Sources */,
-				5C50D2922BBFD11100DF31AA /* StringExtension.swift in Sources */,
+				5C50D2922BBFD11100DF31AA /* SharedSettings.swift in Sources */,
 				5C043AC32BEB7C1200C837D1 /* AppLogger.swift in Sources */,
 				5C34BAA62D943AF100CF8128 /* Utils.swift in Sources */,
 				5CC9F09B2BC5464400AF9B81 /* Messager.swift in Sources */,
-				5C4039F42E8F717A00AE4091 /* ModelContainer.swift in Sources */,
 				5C945D072CA51B8F00DABD2C /* AppState.swift in Sources */,
 				A10C00072E9C000100000007 /* LocalIPC.swift in Sources */,
 				A10C00082E9C000100000008 /* DiagnosticLog.swift in Sources */,

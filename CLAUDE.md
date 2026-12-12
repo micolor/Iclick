@@ -10,7 +10,7 @@ IClick is a macOS desktop application that extends Finder's context menu with cu
 - Swift 6.2+ (required)
 - SwiftUI (all UI components)
 - AppKit (system integration only, no UI)
-- plist-backed `SharedSettings` (persistence — see `IClick/Shared/StringExtension.swift`)
+- plist-backed `SharedSettings` (persistence — see `IClick/Shared/SharedSettings.swift`)
 - FinderSync framework (Finder extension)
 - App Group Unix domain socket IPC (extension → app actions, with peer signature checks)
 - App Group config snapshot (app → extension configuration)
@@ -25,7 +25,7 @@ IClick follows a dual-process architecture:
 - Manages global settings and state via `AppState.swift`
 - Provides settings interface (Settings window)
 - Handles file operations triggered from context menu
-- Entry point: [IClickApp.swift](IClick/IClickApp.swift)
+- Entry point: [IClickApp.swift](IClick/App/IClickApp.swift)
 
 ### 2. FinderSync Extension (`FinderSyncExt/`)
 - Runs as a separate process, injected into Finder
@@ -55,13 +55,14 @@ IClick follows a dual-process architecture:
   - CommonDirs: Quick access folders
 - Persistence: a single plist at `~/Library/Application Support/IClick/SharedSettings.plist`,
   read/written through `SharedSettings`. There is no App Group and no SwiftData layer.
-- Location: [AppState.swift](IClick/AppState.swift)
+- Location: [AppState.swift](IClick/Shared/AppState.swift). It lives in `Shared/` because the
+  extension compiles it too (read-only config snapshot); `App/` is main-app-only.
 
 ### 5. Data Models
-All models are in [IClick/Model/](IClick/Model/):
-- `RCBase.swift`: The `RCBase` protocol plus `OpenWithApp`, `PermissiveDir`, `NewFile`, `CommonDir`, `RCAction`
-- `Models.swift` / `ModelContainer.swift`: empty placeholders — the SwiftData layer was removed
-  (nothing ever queried it, and container creation failure was a `fatalError` on the launch path)
+All models live in [IClick/Model/RCBase.swift](IClick/Model/RCBase.swift): the `RCBase` protocol
+plus `OpenWithApp`, `PermissiveDir`, `NewFile`, `CommonDir`, `RCAction`. There is no SwiftData
+layer — it was removed because nothing queried it and container creation failure was a
+`fatalError` on the launch path.
 
 ## Build and Development Commands
 
@@ -82,8 +83,11 @@ xcodebuild -project IClick.xcodeproj -scheme IClick -configuration Release
 
 ### Testing
 ```bash
-# Run tests (if test targets exist)
-xcodebuild test -project IClick.xcodeproj -scheme IClick -destination 'platform=macOS'
+# Pure-logic regression tests (no Xcode project needed; also runs in CI)
+./scripts/smoke-test.sh
+
+# Full build
+xcodebuild -project IClick.xcodeproj -scheme IClick -destination 'platform=macOS'
 ```
 
 ### Linting
@@ -98,21 +102,22 @@ swiftlint
 
 1. Define/update the action in [RCBase.swift](IClick/Model/RCBase.swift) (`RCAction`)
 2. Add to `RCAction.all` static property
-3. Handle action in [IClickApp.swift](IClick/IClickApp.swift) in `actionHandler()` method
+3. Handle action in [IClickApp.swift](IClick/App/IClickApp.swift) in `actionHandler()` method
 4. Extension receives action via menu callback and sends message to main app
 
 ### Adding New File Templates
 
 1. Add to `NewFile` in [RCBase.swift](IClick/Model/RCBase.swift)
 2. Add template file to [Assets.xcassets](IClick/Assets.xcassets/)
-3. Handle creation in [IClickApp.swift](IClick/IClickApp.swift) in `createFile()` method
+3. Handle creation in [IClickApp.swift](IClick/App/IClickApp.swift) in `createFile()` method
 
 ### Inter-Process Communication
 
 When adding new message types:
 1. Define `MessagePayload` structure in [Messager.swift](IClick/Shared/Messager.swift)
 2. Register message handler in appropriate init method
-3. Update contract documentation in [specs/001-macos-app-macos/contracts/app-extension-communication.md](specs/001-macos-app-macos/contracts/app-extension-communication.md)
+3. Update the IPC section of [ARCHITECTURE.md](ARCHITECTURE.md) and add a smoke test for the
+   new payload shape
 
 ### File Access
 
@@ -126,7 +131,7 @@ Destructive operations must stay recoverable:
 - Check `Utils.isProtectedFolder` before deleting
 - Filenames built from user-editable templates must be sanitized (no `/`, `:`, or `..`)
 
-See `deleteFolderFile()` and `doCreateFile()` in [IClickApp.swift](IClick/IClickApp.swift).
+See `deleteFolderFile()` and `doCreateFile()` in [IClickApp.swift](IClick/App/IClickApp.swift).
 
 ## Important Constraints
 
@@ -141,8 +146,10 @@ See `deleteFolderFile()` and `doCreateFile()` in [IClickApp.swift](IClick/IClick
 - Must handle `isHostAppOpen` state - don't block if main app not available
 - Liveness is a local `NSWorkspace.runningApplications` query; there is no heartbeat
 - Configuration comes from the App Group snapshot; bump `configVersion` when it changes
-- The extension target deliberately excludes app-only `Shared/*.swift` files
-  (`Updater`, `UpdaterView`, `LaunchAtLogin`, `Extension+`) so it does not link SwiftUI
+- **Directory = target boundary.** `IClick/Shared/` and `IClick/Model/` are compiled into
+  *both* targets, so they must not import app-only frameworks (SwiftUI, ServiceManagement,
+  CryptoKit). App-only code belongs in `IClick/Services/` or `IClick/App/`; putting it in
+  `Shared/` silently raises the extension's launch cost.
 - See [FinderSyncExt.swift](FinderSyncExt/FinderSyncExt.swift)
 
 ### Logging
@@ -152,7 +159,7 @@ See `deleteFolderFile()` and `doCreateFile()` in [IClickApp.swift](IClick/IClick
 - Example: `@AppLog(category: "AppState") private var logger`
 
 ### Data Persistence
-- Everything goes through `SharedSettings` ([StringExtension.swift](IClick/Shared/StringExtension.swift)),
+- Everything goes through `SharedSettings` ([SharedSettings.swift](IClick/Shared/SharedSettings.swift)),
   a plist at `~/Library/Application Support/IClick/SharedSettings.plist`
 - **Single writer**: only the main app writes. `SharedSettings.set`/`save` are no-ops when
   `isExtension` is true; the extension reads the App Group snapshot and adopts it into
@@ -167,19 +174,31 @@ See `deleteFolderFile()` and `doCreateFile()` in [IClickApp.swift](IClick/IClick
 ```
 IClick/
 ├── IClick/                        # Main application target
-│   ├── IClickApp.swift           # App entry point & AppDelegate
-│   ├── AppState.swift            # Global state management
-│   ├── Model/                    # Data models (RCBase.swift; Models.swift is a stub)
+│   ├── App/                      # Entry point, AppDelegate, MenuBarView (app only)
+│   ├── Shared/                   # Compiled into BOTH targets — no UI-only frameworks
+│   │   ├── AppState.swift        # Shared state; extension uses it read-only
+│   │   ├── SharedSettings.swift  # plist persistence + App Group snapshot
+│   │   ├── LocalIPC.swift        # Extension → app socket IPC
+│   │   ├── Messager.swift        # MessagePayload
+│   │   └── ...                   # Constants, Utils, logging, dedup
+│   ├── Services/                 # App only: Updater, LaunchAtLogin, Extension+
+│   ├── Model/                    # RCBase.swift (models; no SwiftData)
 │   ├── Settings/                 # Settings views (UI)
-│   ├── Shared/                   # Utilities & services
-│   ├── Assets.xcassets/          # Images, templates, icons
-│   └── Resources/                # Localization files
-├── FinderSyncExt/                # Finder extension target
-│   ├── FinderSyncExt.swift       # Extension main file
-│   └── MenuItemClickable.swift   # Menu item handlers
-├── specs/                        # Feature specifications & contracts
-└── IClick.xcodeproj             # Xcode project
+│   ├── Resources/                # New-file templates (docx / pptx / xlsx)
+│   └── Assets.xcassets/          # Images & icons
+├── FinderSyncExt/                # Finder extension target (sandboxed)
+│   └── FinderSyncExt.swift
+├── Tests/main.swift              # Smoke tests, built by scripts/smoke-test.sh
+├── scripts/                      # build-local.sh / smoke-test.sh / collect-diagnostics.sh
+├── specs/                        # Historical spec-kit artifacts (not current docs)
+└── IClick.xcodeproj
 ```
+
+The directory layout *is* the target membership: `IClick/App/`, `IClick/Services/`,
+`IClick/Settings/` are app-only; `IClick/Shared/` and `IClick/Model/` are compiled into both
+the app and `FinderSyncExt`. When adding a file, pick the folder by "who compiles it", and
+update the corresponding `Sources` phase in `project.pbxproj` (the project uses explicit
+PBXGroups, not file-system-synchronized groups).
 
 ## Common Issues
 
@@ -198,11 +217,14 @@ IClick/
 
 ### Config Changes Not Reaching the Extension
 - The extension is a read-only consumer; it only sees what the app wrote into the snapshot
-- `SharedSettings.set` does not bump the version by itself — call `appState.sync()` (or
-  `notifyConfigChanged()`) after writing, or the menu keeps showing stale data
-- `notifyConfigChanged()` is debounced (80 ms) and only bumps `ICLICK_CONFIG_VERSION`;
-  the extension notices the higher version on its next menu build and reloads the snapshot
+- A bare `SharedSettings.set` does **not** bump the version. Use
+  `SharedSettings.setMany([...], bumpVersion: true)` (or `AppState.save()` / `sync()`),
+  which merges the data change and the `ICLICK_CONFIG_VERSION` increment into the same
+  atomic write. Otherwise the menu keeps showing stale data.
+- The extension notices the higher version on its next menu build and reloads the snapshot.
+  There is no debounce and no notification channel; writes are already batched per action.
 - `submenu_icon_*` / `submenu_name_*` come from the same snapshot, so they need the bump too
+  (`ActionSettingsTabView.saveSubmenu` batches both keys + the bump in one write).
 
 ### SwiftUI Views Not Updating
 - Ensure `@MainActor` annotation when updating `@Published` properties
@@ -211,7 +233,7 @@ IClick/
 
 ## Documentation References
 
-- **Feature Specifications**: [specs/001-macos-app-macos/](specs/001-macos-app-macos/)
-- **Development Guidelines**: [QWEN.md](QWEN.md)
-- **Communication Protocol**: [specs/001-macos-app-macos/contracts/app-extension-communication.md](specs/001-macos-app-macos/contracts/app-extension-communication.md)
-- **Data Model**: [specs/001-macos-app-macos/data-model.md](specs/001-macos-app-macos/data-model.md)
+- **Architecture & failure model** (authoritative): [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Contributing / invariants**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Historical product spec**: [specs/001-macos-app-macos/](specs/001-macos-app-macos/) — the
+  communication contract inside it is superseded by LocalIPC + the config snapshot.

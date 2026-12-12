@@ -9,7 +9,7 @@ struct CustomIconView: View {
 
     var body: some View {
         Group {
-            if let nsImage = NSImage(contentsOfFile: path) {
+            if let nsImage = Utils.customIcon(forPath: path) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .aspectRatio(contentMode: .fit)

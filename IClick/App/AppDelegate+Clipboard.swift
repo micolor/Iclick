@@ -36,7 +36,6 @@ extension AppDelegate {
         logger.info("---- cutToPasteboard  target:\(target)")
         // 解码路径后存储，确保与授权目录路径格式一致
         let decodedTargets = target.map { $0.removingPercentEncoding ?? $0 }
-        SharedSettings.set(decodedTargets, forKey: CutKey.files)
         // 同时写入选贴板：文件 URL（Finder 可识别） + 路径文本
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -45,8 +44,12 @@ extension AppDelegate {
         // 也保留路径文本作为后备
         let paths = decodedTargets.joined(separator: "\n")
         pasteboard.setString(paths, forType: .string)
-        // 记下写完之后（而不是之前）的序号，粘贴时用它判断列表是否已过期
-        SharedSettings.set(NSPasteboard.general.changeCount, forKey: CutKey.changeCount)
+        // 剪切列表与剪贴板序号一次写入（原来两次 set = 两次整份 plist 原子写）；
+        // 序号记的是写完之后（而不是之前）的值，粘贴时用它判断列表是否已过期
+        var values: [String: Any?] = [:]
+        values[CutKey.files] = decodedTargets
+        values[CutKey.changeCount] = pasteboard.changeCount
+        SharedSettings.setMany(values)
 
         // 显示通知
         deliverNotification(
@@ -123,8 +126,7 @@ extension AppDelegate {
             if recordedCount != 0, recordedCount != currentCount {
                 logger.info("剪切列表已过期，改用系统剪贴板: \(recordedCount) -> \(currentCount)")
                 DiagnosticLog.shared.write("cut stale recorded=\(recordedCount) current=\(currentCount)")
-                SharedSettings.removeObject(forKey: CutKey.files)
-                SharedSettings.removeObject(forKey: CutKey.changeCount)
+                SharedSettings.removeObjects(forKeys: [CutKey.files, CutKey.changeCount])
                 cutFiles = nil
             }
         }
@@ -182,8 +184,7 @@ extension AppDelegate {
                 let failedSet = Set(result.failedPaths)
                 let remaining = files.filter { failedSet.contains($0) }
                 if remaining.isEmpty {
-                    SharedSettings.removeObject(forKey: CutKey.files)
-                    SharedSettings.removeObject(forKey: CutKey.changeCount)
+                    SharedSettings.removeObjects(forKeys: [CutKey.files, CutKey.changeCount])
                 } else {
                     SharedSettings.set(remaining, forKey: CutKey.files)
                 }

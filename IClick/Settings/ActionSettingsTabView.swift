@@ -141,19 +141,23 @@ struct ActionSettingsTabView: View {
         let defaultName = Self.defaultSubmenuNames[id] ?? id
         let defaultIcon = Self.defaultSubmenuIcons[id] ?? "folder"
 
+        // 名称和图标一次写入；等于默认值时删除键（= 未自定义），扩展端据此区分
+        // 「用户显式设置」和「默认」。
+        var values: [String: Any?] = [:]
         if name.isEmpty || name == defaultName {
-            SharedSettings.removeObject(forKey: "submenu_name_\(id)")
+            values.updateValue(nil, forKey: "submenu_name_\(id)")
         } else {
-            SharedSettings.set(name, forKey: "submenu_name_\(id)")
+            values["submenu_name_\(id)"] = name
         }
         if icon.isEmpty || icon == defaultIcon {
-            SharedSettings.removeObject(forKey: "submenu_icon_\(id)")
+            values.updateValue(nil, forKey: "submenu_icon_\(id)")
         } else {
-            SharedSettings.set(icon, forKey: "submenu_icon_\(id)")
+            values["submenu_icon_\(id)"] = icon
         }
-        SharedSettings.synchronize()
-        // 推送给扩展，否则右键菜单不会刷新
-        appState.sync()
+        // 版本号合并进同一次原子写，扩展下一次右键即可看到新名称/图标。
+        // 不再走 appState.sync()：那会把 5 个配置段整份重写一遍。
+        SharedSettings.setMany(values, bumpVersion: true)
+        appState.objectWillChange.send()
     }
 
     /// 根据子菜单 ID 构建 MenuItemWrapper
@@ -348,7 +352,7 @@ struct ActionSettingsTabView: View {
                 // 允许选图）。原来这里一律按 systemName 显示，选过自定义图片的子菜单
                 // 在设置列表里就是一个空白图标 —— Finder 里其实是正常的。
                 if icon.contains("/") {
-                    if let image = NSImage(contentsOfFile: icon) {
+                    if let image = Utils.customIcon(forPath: icon) {
                         Image(nsImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fit)

@@ -78,17 +78,23 @@ extension AppDelegate {
         return true
     }
 
+    /// 批量移入废纸篓的结果（后台 → 主线程只传值类型）。
+    private struct TrashOutcome: Sendable {
+        var trashed: Int
+        var failed: [String]
+    }
+
     func deleteFolderFile(_ target: [String], _ trigger: String) {
-        // 防止重入：在模态弹窗期间收到新的删除请求时直接忽略
+        // 防止重入：上一次删除（含后台循环）还没结束时的请求直接忽略
         guard !isProcessingDelete else {
             logger.warning("deleteFolderFile 正在处理中，忽略重复请求")
             return
         }
         isProcessingDelete = true
-        defer { isProcessingDelete = false }
 
-        logger.info("---- deleteFolderFile  trigger:\(trigger)")
+        logger.info("---- deleteFolderFile  trigger:\(trigger) count:\(target.count)")
         if trigger == "ctx-container" {
+            isProcessingDelete = false
             let alert = NSAlert()
             alert.messageText = "警告"
             alert.informativeText = "无法删除当前文件夹，请选择文件或子文件夹进行删除。"
@@ -98,8 +104,10 @@ extension AppDelegate {
             return
         }
 
-        var failedItems: [String] = []
-
+        // 受保护路径的拦截留在主线程（纯字符串比较，不涉及 I/O）。
+        // 真正移入废纸篓的循环移到后台：多选时每一项都要和 Finder / 废纸篓
+        // 协调，整段跑在主线程会让设置窗口和菜单栏一起转圈。
+        var candidates: [String] = []
         for item in target {
             let decodedPath = item.removingPercentEncoding ?? item
 
@@ -114,30 +122,66 @@ extension AppDelegate {
                 DiagnosticLog.shared.write("delete blocked protected path=\(decodedPath)")
                 continue
             }
-
-            // 1. 移入废纸篓（可恢复），不再用 removeItem 做不可逆的永久删除
-            do {
-                try FileManager.default.trashItem(at: URL(fileURLWithPath: decodedPath), resultingItemURL: nil)
-                logger.info("已移入废纸篓: \(decodedPath)")
-                continue
-            } catch {
-                logger.warning("移入废纸篓失败，回退 Finder: \(decodedPath), error: \(error.localizedDescription)")
-                DiagnosticLog.shared.write(
-                    "trash failed path=\(decodedPath) err=\((error as NSError).code) \(error.localizedDescription)"
-                )
-            }
-
-            // 2. 通过 AppleScript 让 Finder 删除（同样进废纸篓）
-            if deleteViaFinder(path: decodedPath) {
-                logger.info("通过 Finder 删除成功: \(decodedPath)")
-                continue
-            }
-
-            failedItems.append(decodedPath)
-            DiagnosticLog.shared.write("delete failed path=\(decodedPath)")
+            candidates.append(decodedPath)
         }
 
-        // 3. 两条路径都失败时明确告知用户，不再静默失败
+        guard !candidates.isEmpty else {
+            isProcessingDelete = false
+            return
+        }
+
+        // 显式 weak：后台闭包只负责把值传回主线程，不需要强持有 AppDelegate
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outcome = Self.trashItems(candidates)
+            DispatchQueue.main.async {
+                self?.finishDelete(outcome)
+            }
+        }
+    }
+
+    /// 后台：逐个移入废纸篓（可恢复，不用 removeItem 做永久删除）。
+    /// 只依赖传入值，不读写任何 MainActor 状态；失败项留给主线程走 Finder 回退。
+    nonisolated private static func trashItems(_ paths: [String]) -> TrashOutcome {
+        let fm = FileManager.default
+        let log = Logger(subsystem: subsystem, category: "AppDelegate")
+        var trashed = 0
+        var failed: [String] = []
+
+        for path in paths {
+            do {
+                try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+                trashed += 1
+                log.info("已移入废纸篓: \(path)")
+            } catch {
+                failed.append(path)
+                log.warning("移入废纸篓失败，回退 Finder: \(path), error: \(error.localizedDescription)")
+                DiagnosticLog.shared.write(
+                    "trash failed path=\(path) err=\((error as NSError).code) \(error.localizedDescription)"
+                )
+            }
+        }
+        return TrashOutcome(trashed: trashed, failed: failed)
+    }
+
+    /// 主线程：对移入废纸篓失败的项目走 Finder AppleScript 回退，再汇总提示。
+    /// NSAppleScript 不是线程安全的，必须留在主线程；一段只在失败时才执行。
+    @MainActor
+    private func finishDelete(_ outcome: TrashOutcome) {
+        var failedItems: [String] = []
+        var succeeded = outcome.trashed
+        for path in outcome.failed {
+            if deleteViaFinder(path: path) {
+                succeeded += 1
+                logger.info("通过 Finder 删除成功: \(path)")
+            } else {
+                failedItems.append(path)
+                DiagnosticLog.shared.write("delete failed path=\(path)")
+            }
+        }
+        isProcessingDelete = false
+        logger.info("删除完成: 成功 \(succeeded) 项, 失败 \(failedItems.count) 项")
+
+        // 两条路径都失败时明确告知用户，不再静默失败
         if !failedItems.isEmpty {
             let alert = NSAlert()
             alert.messageText = "删除失败"

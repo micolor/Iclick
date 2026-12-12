@@ -1,4 +1,4 @@
-[![](./IClick/Assets.xcassets/AppIcon.appiconset/AppIcon@1x.png)](https://github.com/micolor/IClick/releases)
+[![](./IClick/Assets.xcassets/AppIcon.appiconset/icon_256.png)](https://github.com/micolor/IClick/releases)
 
 # IClick
 

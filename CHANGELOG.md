@@ -32,8 +32,7 @@
   `Shared/UpdateAsset.swift`，不依赖 SwiftUI）。
 - 扩展的动作投递不再占用 Finder 主线程：阻塞式 socket 往返（最长 1 秒/次）移到
   后台队列，重试调度仍在主线程；存活判断改为按 bundle id 直接查询 `NSRunningApplication`。
-- 主应用保存配置从「每个段一次读-改-写」（5 段 ≈ 10 次文件写）合并为一次原子写；
-  `ICLICK_CONFIG_VERSION` 的自增与读取合并到同一把锁内，退出前立即落盘防抖中的版本号。
+- 主应用保存配置从「每个段一次读-改-写」（5 段 ≈ 10 次文件写）合并为一次原子写。
 - 多选文件「打开方式」只解析应用并启动一次，用单个 `open` 进程传递全部路径，
   不再为每个文件做一次 LaunchServices 查询 / Info.plist 读取 / 进程启动。
 - 粘贴的复制/移动循环移到后台队列，多选大文件时不再让主线程无响应；
@@ -49,9 +48,10 @@
   只在进入页面与从系统设置返回时探测。
 - 诊断日志的日期格式化器改为复用，不再每写一行都新建 `DateFormatter`。
 - `AppState` 初始化时给子菜单顺序赋值不再触发落盘与版本号自增。
-- 配置同步彻底改为快照版本号：主应用只递增 `ICLICK_CONFIG_VERSION`（80ms 防抖），
-  扩展在下一次建菜单时自行比较版本并重载快照；DistributedNotificationCenter 的
-  心跳/配置推送/退出通知全部删除（不校验发送方，且每次启动都会重复请求）。
+- 配置同步彻底改为快照版本号：主应用写配置时在同一原子写里递增
+  `ICLICK_CONFIG_VERSION`，扩展在下一次建菜单时自行比较版本并重载快照；
+  DistributedNotificationCenter 的心跳/配置推送/退出通知全部删除
+  （不校验发送方，且每次启动都会重复请求）。
 - 扩展启动时把群组容器快照转成内存配置，并按 mtime 缓存；主应用未运行时不再
   每读一个 key 都解析一遍 plist。
 - `AppState.load()` 一次读取整份配置后分段解码，避免重复解析 5 次；
@@ -62,7 +62,7 @@
 - 扩展菜单缓存加了 LRU 上限（16 个目录），避免长时间运行后无限增长；
   菜单项 tag 改为按 `rid` 稳定映射，不再随菜单顺序变化。
 - 扩展缩放后的图标按「路径 + mtime」缓存，重复右键同一批文件不再反复重绘。
-- 扩展不再编译/链接主应用专用的 `Shared` 文件（更新器、登录项等）以及
+- 扩展不再编译/链接主应用专用代码（更新器、登录项等）以及
   SwiftUI/ServiceManagement/CryptoKit；扩展二进制约 953KB，常驻内存明显下降。
 - 扩展的编译单元彻底不再引用 SwiftUI：设置页专用的 `Color` 辅助函数移到主应用
   文件，`remove(atOffsets:)`（SwiftUI 扩展）换成标准库等价写法。扩展对象里只剩
@@ -74,6 +74,40 @@
 - `AppDelegate` 从 `IClickApp.swift` 拆成 5 个扩展文件（打开 / 剪切粘贴 / 隐藏 /
   删除 / 新建与共享），`IClickApp.swift` 从 1390 行降到 457 行；仅把跨文件会用到的
   `logger`、`isProcessingDelete`、`isProcessingPaste` 放宽为 internal，逻辑零改动。
+
+- 源码目录按 target 边界重组：`App/`（入口、AppDelegate、MenuBar）、`Services/`（仅主应用：
+  更新器、登录项、`Extension+`、更新包选择）、`Shared/`（两个 target 共同编译：IPC、
+  持久化、共享状态、日志）、`Model/`（`RCBase`）。扩展不再依赖手工维护的排除名单，
+  `scripts/build-local.sh` 与 `scripts/smoke-test.sh` 同步按新路径取文件。
+- `StringExtension.swift` 更名为 `SharedSettings.swift`（文件主体是持久化，不是字符串扩展）；
+  `UpdateAsset.swift` 随更新器一起移入 `Services/`。
+- `CLAUDE.md` 目录结构与文档引用同步到新布局，并删掉指向不存在文件（`QWEN.md`、
+  `MenuItemClickable.swift`）的引用。
+
+- 配置写入进一步批量化：`resetMenuItems`（操作项/顺序/开关/自定义子菜单名称图标）
+  合并为一次原子写；剪切列表与剪贴板序号、粘贴后的清理、子菜单名称与图标、
+  首次运行默认值、旧版迁移各由多次写合并为一次。
+- 版本号不再单独用 80ms 防抖补写：`SharedSettings.setMany(..., bumpVersion: true)`
+  把配置数据与 `ICLICK_CONFIG_VERSION` 自增合并进同一次原子写，删除了
+  `notifyConfigChanged()` / `flushPendingConfigChange()` / `incrementInteger()`。
+- 自定义图标的读取改为「路径 + 修改时间」的 LRU 缓存（64 项）：设置列表重绘、
+  拖拽排序和 Finder 重建菜单时不再逐次 `NSImage(contentsOfFile:)` 读盘解码。
+  操作项、子菜单、App、新建文件四处共用同一个缓存。
+- 诊断日志改用常驻 `FileHandle`：每行只 `seek` 取当前大小，不再 open/stat/close；
+  每 64 行确认一次文件仍存在（被外部删除后自动重建），超过 2MB 仍按原规则轮转。
+
+- 批量删除的「移入废纸篓」循环移到后台队列：多选大量文件时主线程只负责受保护
+  路径判断、Finder AppleScript 回退（必须主线程）和结果提示，不再卡住设置窗口
+  与菜单栏。后台只传回值类型结果，`NSAppleScript` 仍只在主线程执行。
+
+### Removed
+
+- 删除空的 SwiftData 残留文件 `Models.swift` / `ModelContainer.swift`：只剩注释，却仍被
+  主应用和扩展两个 target 编译。
+- 删除未使用的资源图集 `Folder`、`github`、`icon-file-json`、`icon-file-txt`（后两者
+  的 `Contents.json` 还指向不存在的 PNG），以及 `MenuBar.imageset` 里的旧副本图片。
+- 删除空目录 `.local-packages/swift-collections`（无文件、未被工程引用）。
+- 删除过期的 `specs/002-swiftdata-transformation/`（SwiftData 图层早已移除）。
 
 ### Fixed
 

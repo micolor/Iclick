@@ -366,9 +366,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // 把 80ms 防抖里的配置版本号立刻落盘，否则「改完设置马上退出」时
-        // 数据已写入但版本号没递增，扩展会一直认为配置没变。
-        AppState.shared.flushPendingConfigChange()
         ipcServer?.stop()
         logger.info("applicationWillTerminate")
     }

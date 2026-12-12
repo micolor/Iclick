@@ -34,8 +34,9 @@ Finder.app
   主应用用 `LOCAL_PEERPID` + `SecCodeCopyGuestWithAttributes` 校验对端代码签名
   （bundle id + Team ID），再处理 `open` / `actioning` / `Create File` /
   `common-dirs` / `authorize-dir` / `ping`。
-- 主应用 → 扩展：配置通过快照传递。主应用写配置后递增 `configVersion`；
-  扩展在 `menu(for:)` 里调用 `syncFromSnapshotIfNewer()`，版本更高才重新解析。
+- 主应用 → 扩展：配置通过快照传递。主应用每次写配置时，把数据与 `configVersion`
+  的自增合并进同一次原子写；扩展在 `menu(for:)` 里调用 `syncFromSnapshotIfNewer()`，
+  版本更高才重新解析。
 - 存活判断：扩展在发动作前用本机 `runningApplications` 查主应用是否在跑，
   不在就拉起并重试（最多约 6 秒），不再依赖心跳/退出通知。
 
@@ -67,6 +68,7 @@ Finder.app
 ## 5. 数据安全
 
 - 删除走废纸篓（`trashItem`），失败再尝试 Finder；受保护目录（`Utils.isProtectedFolder`）直接拒绝。
+  批量移入废纸篓在后台队列执行，主线程只做路径判断、AppleScript 回退和结果提示。
 - 新建文件名会清洗 `/`、`:`，并校验最终路径仍在目标目录内。
 - `AppState.load()` 对每个配置段独立解码。某段失败时：
   - 不做“首次落盘”；

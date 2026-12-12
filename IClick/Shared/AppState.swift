@@ -33,19 +33,16 @@ class AppState: ObservableObject {
     var showCommonDirs: Bool {
         get { SharedSettings.bool(forKey: "showCommonDirs") }
         set {
-            SharedSettings.set(newValue, forKey: "showCommonDirs")
-            SharedSettings.synchronize()
+            // 数据与版本号在同一次原子写里落盘，扩展下一次右键即可看到
+            SharedSettings.setMany(["showCommonDirs": newValue], bumpVersion: true)
             objectWillChange.send()
-            notifyConfigChanged()
         }
     }
     var showNewFiles: Bool {
         get { SharedSettings.bool(forKey: "showNewFiles") }
         set {
-            SharedSettings.set(newValue, forKey: "showNewFiles")
-            SharedSettings.synchronize()
+            SharedSettings.setMany(["showNewFiles": newValue], bumpVersion: true)
             objectWillChange.send()
-            notifyConfigChanged()
         }
     }
     /// 「常用 App」子菜单的显示开关。键不存在时默认开启（老配置里没有这个键）。
@@ -56,23 +53,22 @@ class AppState: ObservableObject {
             return (value as? Bool) ?? false
         }
         set {
-            SharedSettings.set(newValue, forKey: "showSubmenuApps")
-            SharedSettings.synchronize()
+            SharedSettings.setMany(["showSubmenuApps": newValue], bumpVersion: true)
             objectWillChange.send()
-            notifyConfigChanged()
         }
     }
     /// 初始化默认值
     private func initDefaults() {
-        if SharedSettings.object(forKey: "showCommonDirs_init") == nil {
-            SharedSettings.set(true, forKey: "showCommonDirs_init")
-            if SharedSettings.object(forKey: "showCommonDirs") == nil {
-                SharedSettings.set(true, forKey: "showCommonDirs")
-            }
-            if SharedSettings.object(forKey: "showNewFiles") == nil {
-                SharedSettings.set(true, forKey: "showNewFiles")
-            }
+        guard SharedSettings.object(forKey: "showCommonDirs_init") == nil else { return }
+        // 首次运行：三个默认键合并成一次写，不再逐个 set（每个 set 都是整份 plist 读写）
+        var values: [String: Any?] = ["showCommonDirs_init": true]
+        if SharedSettings.object(forKey: "showCommonDirs") == nil {
+            values["showCommonDirs"] = true
         }
+        if SharedSettings.object(forKey: "showNewFiles") == nil {
+            values["showNewFiles"] = true
+        }
+        SharedSettings.setMany(values)
     }
 
     /// 子菜单项的排序顺序（ID 数组）
@@ -81,9 +77,8 @@ class AppState: ObservableObject {
             // 初始化 / 从快照同步时给这个属性赋值不是用户操作：不能顺手落盘 +
             // 递增版本号，否则每次启动都白写一遍 plist，还会让扩展多一次无意义的重载。
             guard !suppressSubmenuOrderPersist else { return }
-            SharedSettings.set(submenuOrder, forKey: "submenuOrder")
-            // 必须通知扩展：否则右键菜单顺序仍是旧的，直到下次其它配置变更才刷新
-            notifyConfigChanged()
+            // 顺序与版本号一次写入：否则右键菜单顺序仍是旧的，直到下次其它配置变更才刷新
+            SharedSettings.setMany(["submenuOrder": submenuOrder], bumpVersion: true)
         }
     }
 
@@ -99,10 +94,10 @@ class AppState: ObservableObject {
     /// 幂等：键不存在时 isExtension 之外的 removeObject 不会改动文件内容。
     private func cleanupStaleKeys() {
         let staleKeys = ["SANDBOX_TEST", "launchAtLoginInitialized"]
-        for key in staleKeys where SharedSettings.object(forKey: key) != nil {
-            SharedSettings.removeObject(forKey: key)
-            logger.info("已清理废弃的配置键: \(key)")
-        }
+            .filter { SharedSettings.object(forKey: $0) != nil }
+        guard !staleKeys.isEmpty else { return }
+        SharedSettings.removeObjects(forKeys: staleKeys)
+        staleKeys.forEach { logger.info("已清理废弃的配置键: \($0)") }
     }
 
     init(inExt: Bool = false) {
@@ -149,14 +144,16 @@ class AppState: ObservableObject {
             Key.apps, Key.actions, Key.fileTypes, Key.permDirs, Key.commonDirs,
             "submenuOrder", Key.configVersion,
         ]
+        var values: [String: Any?] = [:]
         for key in legacyKeys {
             // 只填缺、不覆盖：shared 里已存在的键（用户当前的配置）绝不能被动旧值顶掉
             guard SharedSettings.object(forKey: key) == nil,
                   let value = UserDefaults.group.object(forKey: key) else { continue }
-            SharedSettings.set(value, forKey: key)
+            values[key] = value
         }
-        SharedSettings.set(true, forKey: migrationKey)
-        SharedSettings.synchronize()
+        values[migrationKey] = true
+        // 迁移的多个键 + 哨兵合并成一次写
+        SharedSettings.setMany(values)
         logger.info("数据已从旧 App Group suite 迁移到新共享 suite")
     }
     
@@ -277,25 +274,36 @@ class AppState: ObservableObject {
     /// 自定义的子菜单名称/图标、App 是否挂在主菜单）
     @MainActor func resetMenuItems() {
         actions = RCAction.defaultActions
+        // 先改内存，不触发 didSet 的单键落盘；下面与其它字段合并成一次写。
+        suppressSubmenuOrderPersist = true
         submenuOrder = Self.defaultSubmenuOrder
-        showNewFiles = true
-        showCommonDirs = true
-        // 漏掉这个开关时，用户关掉「常用 App」子菜单后点「重置」，
-        // 其余菜单项都恢复了，只有它还是关的。默认值见 showApps getter。
-        showApps = true
-        // 子菜单名字/图标也存在同一份配置里，重置只恢复一半的话，用户会看到
-        // 「重置了但子菜单还是我改过的名字」。键名带 id，只能按键前缀清理。
-        for key in SharedSettings.load().keys
-        where key.hasPrefix("submenu_name_") || key.hasPrefix("submenu_icon_") {
-            SharedSettings.removeObject(forKey: key)
-        }
+        suppressSubmenuOrderPersist = false
         // 「移除」操作只是把 App 的 showInMainMenu 翻成 false，并没有从数组删除；
         // 重置时一并恢复默认（默认值见 OpenWithApp.showInMainMenu = false）。
         for idx in apps.indices where apps[idx].showInMainMenu {
             apps[idx].showInMainMenu = false
         }
-        // 原来这里还有个 try? save() 紧跟着 sync()，一次重置要整份配置写两遍
-        sync()
+
+        // 子菜单名字/图标也存在同一份配置里，重置只恢复一半的话，用户会看到
+        // 「重置了但子菜单还是我改过的名字」。键名带 id，只能按键前缀清理。
+        var extras: [String: Any?] = [
+            "submenuOrder": Self.defaultSubmenuOrder,
+            "showNewFiles": true,
+            "showCommonDirs": true,
+            // 漏掉这个开关时，用户关掉「常用 App」子菜单后点「重置」，
+            // 其余菜单项都恢复了，只有它还是关的。默认值见 showApps getter。
+            "showSubmenuApps": true,
+        ]
+        for key in SharedSettings.load().keys
+        where key.hasPrefix("submenu_name_") || key.hasPrefix("submenu_icon_") {
+            // 必须用 updateValue(nil,...)：下标赋 nil 是「不写这个键」，不是「删除」
+            extras.updateValue(nil, forKey: key)
+        }
+
+        // 5 个配置段 + 上面的标量键 + 版本号，合并成一次原子写。
+        // 原来每个 setter / removeObject 各写一次，一次重置能写到 20 次以上。
+        try? save(extra: extras)
+        objectWillChange.send()
     }
     
     @MainActor func resetFiletypeItems() {
@@ -346,7 +354,7 @@ class AppState: ObservableObject {
     /// **逐字节相同**的 plist 数组（二进制/XML 均已实测），包一层纯属浪费：
     /// 每次保存都要多建一个 Set、多算一遍哈希。直接用数组编码。
     @MainActor
-    private func save() throws {
+    private func save(extra extras: [String: Any?] = [:]) throws {
         let encoder = PropertyListEncoder()
         // 解码失败过的段一律不写：内存里是默认值，写回去等于覆盖磁盘数据。
         // 这是「用户随后任意点一下设置」就永久丢数据的最后一层保护。
@@ -369,12 +377,10 @@ class AppState: ObservableObject {
         if !failedKeys.contains(Key.commonDirs) {
             values[Key.commonDirs] = try encoder.encode(cdirs)
         }
-        // 一次落盘（内部已同步写共享 plist 与快照），扩展立刻能读到
-        SharedSettings.setMany(values)
-        // 仅主应用发送通知，扩展自身不需要通知自己
-        if !inExt {
-            notifyConfigChanged()
-        }
+        // 标量键（子菜单顺序/开关/自定义名称清理等）与 5 个段一起落盘
+        values.merge(extras) { _, new in new }
+        // 一次落盘（内部已同步写共享 plist 与快照并递增版本号），扩展立刻能读到
+        SharedSettings.setMany(values, bumpVersion: !inExt)
     }
 
     @MainActor
@@ -385,11 +391,7 @@ class AppState: ObservableObject {
         }
         let encoder = PropertyListEncoder()
         let permDirsData = try encoder.encode(dirs)
-        SharedSettings.set(permDirsData, forKey: Key.permDirs)
-        SharedSettings.synchronize()
-        if !inExt {
-            notifyConfigChanged()
-        }
+        SharedSettings.setMany([Key.permDirs: permDirsData], bumpVersion: !inExt)
     }
 
     //  保存常用路径
@@ -401,55 +403,18 @@ class AppState: ObservableObject {
         }
         let encoder = PropertyListEncoder()
         let commonDirsData = try encoder.encode(cdirs)
-        SharedSettings.set(commonDirsData, forKey: Key.commonDirs)
-        // 立即同步到磁盘，确保扩展进程能读取
-        SharedSettings.synchronize()
+        SharedSettings.setMany([Key.commonDirs: commonDirsData], bumpVersion: !inExt)
         logger.info("save common dirs success")
-        if !inExt {
-            notifyConfigChanged()
-        }
     }
     
     @MainActor func refresh() {
         load()
     }
 
-    /// 待推送的配置任务，用于把短时间内的多次变更合并成一次推送
-    private var pendingVersionBump: Task<Void, Never>?
-
-    /// 配置变更后递增快照版本号。
-    ///
-    /// 扩展不再通过 DNC 接收配置，而是在每次建菜单前比较快照里的
-    /// `configVersion`（见 FinderSyncExt.syncFromSnapshotIfNewer）。所以这里
-    /// 只要把版本号写进共享 plist，扩展下一次右键就会自动重新加载。
-    ///
-    /// 一次「重置右键菜单」会连着触发约 6 次 setter/save；80ms 窗口内合并，
-    /// 只递增一次版本、只写一次文件。
-    @MainActor private func notifyConfigChanged() {
-        guard !inExt else { return }
-
-        pendingVersionBump?.cancel()
-        pendingVersionBump = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            guard !Task.isCancelled, let self else { return }
-            self.pendingVersionBump = nil
-            let next = SharedSettings.incrementInteger(forKey: Key.configVersion)
-            DiagnosticLog.shared.write("config version bumped to \(next)")
-        }
-    }
-
-    /// 退出前把防抖中的版本号立刻落盘。
-    ///
-    /// 数据在 setter/save 里已经写进 plist，版本号却要等 80ms 防抖；用户改完设置
-    /// 立刻退出（或注销）时，这个 Task 会随进程一起消失，扩展就永远认为配置没变，
-    /// 直到下一次修改才恢复。正常退出路径上补一次即可。
-    @MainActor func flushPendingConfigChange() {
-        guard !inExt, pendingVersionBump != nil else { return }
-        pendingVersionBump?.cancel()
-        pendingVersionBump = nil
-        let next = SharedSettings.incrementInteger(forKey: Key.configVersion)
-        DiagnosticLog.shared.write("config version flushed to \(next)")
-    }
+    /// 配置变更的版本号不再单独防抖：所有写配置的入口都把
+    /// `ICLICK_CONFIG_VERSION` 的自增合并进同一次原子写（见 `SharedSettings.setMany`）。
+    /// 扩展仍在每次建菜单前比较快照版本（FinderSyncExt.syncFromSnapshotIfNewer），
+    /// 数据与版本号不会出现「只更新了一半」的中间态。
 
     @MainActor func sync() {
         _ = try? save()

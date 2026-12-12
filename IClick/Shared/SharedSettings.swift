@@ -1,5 +1,5 @@
 //
-//  StringExtension.swift
+//  SharedSettings.swift
 //  IClick
 //
 //  Created by 李旭 on 2024/4/5.
@@ -261,11 +261,14 @@ final class SharedSettings: @unchecked Sendable {
     /// 2 次原子写」= 10 次文件写入；合并成一次后只写 2 次（共享 plist + 群组快照），
     /// 每次改设置少掉约 8 次磁盘写。语义与连续调用 `set` 完全一致（后面的键覆盖
     /// 前面的），并且 5 个段落在同一次原子写里 —— 扩展不会看到只更新了一半的配置。
-    static func setMany(_ values: [String: Any?]) {
+    ///
+    /// `bumpVersion` 为 true 时把 `ICLICK_CONFIG_VERSION` 的自增合并进同一次原子写：
+    /// 数据和版本号要么一起落盘、要么都不落盘，扩展不会看到「数据变了但版本没变」
+    /// 的中间态，也省掉了原先 80ms 防抖后的第二次整文件读-改-写。
+    static func setMany(_ values: [String: Any?], bumpVersion: Bool = false) {
         // 扩展只读：与 set 一样直接忽略
         if isExtension { return }
-        // 全部段都解码失败时 values 为空：不要为了「没东西可写」再重写一遍文件
-        guard !values.isEmpty else { return }
+        guard !values.isEmpty || bumpVersion else { return }
         lock.lock()
         defer { lock.unlock() }
         var dict = loadLocked()
@@ -276,21 +279,26 @@ final class SharedSettings: @unchecked Sendable {
                 dict.removeValue(forKey: key)
             }
         }
+        if bumpVersion {
+            let next = (dict[Key.configVersion] as? Int ?? 0) + 1
+            dict[Key.configVersion] = next
+            DiagnosticLog.shared.write("config version bumped to \(next)")
+        }
         saveLocked(dict)
     }
 
-    /// 单次加锁内完成「读-自增-写」，供 configVersion 这类计数器使用。
-    /// 先 `integer(forKey:)` 再 `set` 会多走一次整份配置读取（含一次文件 stat）。
-    @discardableResult
-    static func incrementInteger(forKey key: String, by delta: Int = 1) -> Int {
-        if isExtension { return 0 }
-        lock.lock()
-        defer { lock.unlock() }
-        var dict = loadLocked()
-        let next = (dict[key] as? Int ?? 0) + delta
-        dict[key] = next
-        saveLocked(dict)
-        return next
+    /// 一次原子写删除多个键。
+    ///
+    /// 不能直接写 `values[key] = nil`：`[String: Any?]` 的下标赋值传 nil 是「删掉
+    /// 这个条目」，而不是「记录一个待删除的键」。这里用 `updateValue(nil, ...)`
+    /// 明确表达后者。
+    static func removeObjects(forKeys keys: [String]) {
+        guard !keys.isEmpty else { return }
+        var values: [String: Any?] = [:]
+        for key in keys {
+            values.updateValue(nil, forKey: key)
+        }
+        setMany(values)
     }
 
     static func data(forKey key: String) -> Data? {

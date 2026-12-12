@@ -627,8 +627,9 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
             menuItem.action = #selector(actioning(_:))
             menuItem.tag = tag(forRid: item.id)
             if RCAction.isCustomIcon(item.icon) {
-                // 自定义图片路径图标，缩放至标准菜单尺寸
-                menuItem.image = menuSizedImage(NSImage(contentsOfFile: item.icon))
+                // 自定义图片路径图标：与 App 图标共用「路径 + mtime」缓存，
+                // 菜单重建时不再重复读盘/解码；缩放结果同样已缓存。
+                menuItem.image = fileMenuIcon(path: item.icon)
             } else {
                 // SF Symbol：使用分级着色，保留图标色彩和比例
                 let color = RCAction.nsIconColor(for: item.icon)

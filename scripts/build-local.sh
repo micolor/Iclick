@@ -189,8 +189,9 @@ log "编译主应用（${OPT_LEVEL}）"
 "$SWIFTC" -c -o "$OUT/app.o" \
     -sdk "$SDK" -target "$DEPLOY_TARGET" -swift-version 6 "$OPT_LEVEL" \
     -whole-module-optimization -module-name IClick -plugin-path "$PLUGIN_PATH" \
-    "$REPO_ROOT"/IClick/*.swift "$REPO_ROOT"/IClick/Model/*.swift \
+    "$REPO_ROOT"/IClick/App/*.swift "$REPO_ROOT"/IClick/Model/*.swift \
     "$REPO_ROOT"/IClick/Settings/*.swift "$REPO_ROOT"/IClick/Shared/*.swift \
+    "$REPO_ROOT"/IClick/Services/*.swift \
     > "$OUT/app-compile.log" 2>&1 \
     || { grep 'error:' "$OUT/app-compile.log" | head -20 >&2; die "主应用编译失败"; }
 ok "主应用编译通过（$(grep -c 'warning:' "$OUT/app-compile.log" || true) 条警告）"
@@ -203,26 +204,15 @@ log "链接主应用"
 ok "主应用链接完成"
 
 log "编译 FinderSync 扩展"
-# 扩展不编译仅在主应用使用的 Shared 文件（更新器/登录项/设置页 SwiftUI 扩展）。
-# 这些文件 import SwiftUI / ServiceManagement / CryptoKit，编进扩展会让
-# FinderSyncExt 启动时就加载这些框架，显著抬高它的内存峰值。
-EXT_EXCLUDED_SHARED=("Updater.swift" "UpdaterView.swift" "LaunchAtLogin.swift" "Extension+.swift" "UpdateAsset.swift")
-EXT_SHARED_FILES=()
-for f in "$REPO_ROOT"/IClick/Shared/*.swift; do
-    base="${f##*/}"
-    skip=0
-    for excluded in "${EXT_EXCLUDED_SHARED[@]}"; do
-        if [ "$base" = "$excluded" ]; then skip=1; break; fi
-    done
-    if [ "$skip" -eq 0 ]; then EXT_SHARED_FILES+=("$f"); fi
-done
-
+# 目录即 target 边界：Shared/ 必须能被两个 target 编译（不 import SwiftUI /
+# ServiceManagement / CryptoKit 等仅主应用需要的框架）；只给主应用用的代码放
+# Services/，不要放进 Shared/，否则扩展启动时会多加载框架、抬高内存峰值。
 "$SWIFTC" -c -o "$OUT/ext.o" \
     -sdk "$SDK" -target "$DEPLOY_TARGET" -swift-version 6 "$OPT_LEVEL" \
     -whole-module-optimization -application-extension -module-name FinderSyncExt \
     -plugin-path "$PLUGIN_PATH" \
-    "$REPO_ROOT"/FinderSyncExt/*.swift "$REPO_ROOT"/IClick/AppState.swift \
-    "$REPO_ROOT"/IClick/Model/*.swift "${EXT_SHARED_FILES[@]}" \
+    "$REPO_ROOT"/FinderSyncExt/*.swift "$REPO_ROOT"/IClick/Model/*.swift \
+    "$REPO_ROOT"/IClick/Shared/*.swift \
     > "$OUT/ext-compile.log" 2>&1 \
     || { grep 'error:' "$OUT/ext-compile.log" | head -20 >&2; die "扩展编译失败"; }
 ok "扩展编译通过"
