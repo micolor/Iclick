@@ -42,9 +42,11 @@ INSTALL_PATH="/Applications/${APP_NAME}.app"
 # 签名身份：默认从钥匙串里挑第一个 Apple Development 证书
 SIGN_ID="${SIGN_ID:-}"
 
-# bundle 模板：脚本只替换其中两个可执行文件，其余（Assets.car / Localizable.strings /
-# Info.plist / template.xlsx）原样保留。这些资源与用户原版逐字节相同，
-# 而编译 Assets.xcassets 需要 actool（受许可证门禁），所以不做重新生成。
+# bundle 模板：脚本只替换其中两个可执行文件，其余（Assets.car / Info.plist /
+# template.xlsx）原样保留。这些资源与用户原版逐字节相同，而编译 Assets.xcassets
+# 需要 actool（受许可证门禁），所以不做重新生成。
+# 例外是 Localizable.strings：它必须从仓库的 Localizable.xcstrings 重新编译，
+# 否则模板里的旧文案会让新增菜单项显示英文（见下方「同步本地化字符串」）。
 TEMPLATE="${TEMPLATE:-$INSTALL_PATH}"
 
 # ---------------------------------------------------------------- 工具函数
@@ -268,6 +270,29 @@ for tpl in "$REPO_ROOT"/IClick/Resources/template.*; do
 done
 ok "已同步新建文件模板"
 
+# 模板 bundle 里的 Localizable.strings 停留在旧版本（可能是几个月前安装的），
+# 新加的文案只存在于仓库的 Localizable.xcstrings。不重新编译，本地安装版里
+# 新菜单项会显示英文。主应用与扩展各有一份 Resources，两边都要写。
+XCSTRINGSTOOL="/Applications/Xcode.app/Contents/Developer/usr/bin/xcstringstool"
+if [ -x "$XCSTRINGSTOOL" ]; then
+    L10N_DIR="$BUILD_DIR/l10n"
+    rm -rf "$L10N_DIR"
+    "$XCSTRINGSTOOL" compile "$REPO_ROOT/IClick/Localizable.xcstrings" \
+        --output-directory "$L10N_DIR" > /dev/null \
+        || die "本地化字符串编译失败"
+    for lproj in "$L10N_DIR"/*.lproj; do
+        [ -f "$lproj/Localizable.strings" ] || continue
+        for bundle in "$APP" "$EXT"; do
+            dest="$bundle/Contents/Resources/$(basename "$lproj")"
+            mkdir -p "$dest"
+            cp "$lproj/Localizable.strings" "$dest/Localizable.strings"
+        done
+    done
+    ok "已同步本地化字符串"
+else
+    printf '  \033[1;33m!\033[0m 找不到 xcstringstool，跳过本地化同步（新增文案可能显示英文）\n' >&2
+fi
+
 # ---------------------------------------------------------------- 签名（先内层后外层）
 
 log "签名"
@@ -341,9 +366,17 @@ else
     printf '  \033[1;31m!\033[0m 扩展未出现在 pluginkit 中，Finder 右键菜单可能不生效\n' >&2
 fi
 
-# 安装和重新注册期间，Finder 可能同时拉起两个扩展实例 —— 右键菜单会出现两次。
-# 全部结束掉，让 Finder 在下次右键时按需拉起唯一实例。
-pkill -f 'FinderSyncExt.appex' 2>/dev/null || true
+# 安装和重新注册期间，Finder 可能拉起旧副本的扩展实例 —— 右键菜单会出现两次。
+# 但**不能**把当前安装副本的实例一起杀掉：Finder 会认为插件仍在加载，不会在下次
+# 右键时重新拉起，菜单会一直不出现，直到手动重启 Finder。只清理可执行文件路径
+# 不是当前副本的残留实例。
+CURRENT_EXT="$INSTALL_PATH/Contents/PlugIns/FinderSyncExt.appex/Contents/MacOS/FinderSyncExt"
+for pid in $(pgrep -f 'FinderSyncExt.appex' 2>/dev/null || true); do
+    comm="$(ps -p "$pid" -o comm= 2>/dev/null || true)"
+    if [ "$comm" != "$CURRENT_EXT" ]; then
+        kill "$pid" 2>/dev/null || true
+    fi
+done
 
 log "完成"
 ps -ax -o pid,comm | grep -i "$APP_NAME.app" | grep -v grep | sed 's/^/  /' || true

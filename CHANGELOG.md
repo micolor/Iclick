@@ -35,6 +35,10 @@
 - 图标着色与系统文件/应用图标缓存加 LRU 上限（256 / 128 项），长时间运行不再无界增长。
 - 删除 `Assets.xcassets` 里重复的 `template.xlsx`，模板只保留 `IClick/Resources/` 一份。
 - `scripts/build-local.sh` 支持 `OPT_LEVEL`：默认仍为 `-Onone`，自用或发版可设 `-O`。
+- `scripts/build-local.sh` 每次安装都从仓库的 `Localizable.xcstrings` 重新编译主应用与
+  扩展的 `Localizable.strings`，新增文案不再因模板 bundle 陈旧而显示英文；安装结束时
+  只清理旧副本的扩展进程，不再把当前副本一起杀掉（此前需要手动重启 Finder，右键
+  菜单才会出现）。
 - 冒烟测试新增文件类型图标解析与更新包资产选择的断言（资产挑选逻辑抽到
   `Shared/UpdateAsset.swift`，不依赖 SwiftUI）。
 - 扩展的动作投递不再占用 Finder 主线程：阻塞式 socket 往返（最长 1 秒/次）移到
