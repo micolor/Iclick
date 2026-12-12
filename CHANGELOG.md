@@ -128,6 +128,10 @@
 
 ### Fixed
 
+- CI 构建失败：工程文件格式 `objectVersion = 90` 只有较新的 Xcode 能打开，
+  `macos-15` runner 默认的 Xcode 16.4 直接以 exit code 65 退出。工程是显式
+  `PBXGroup`，不依赖新格式特性，降到 `objectVersion = 77` 后 Xcode 16.4 与
+  本机 Xcode 27 都能构建。
 - 更新包签名校验不再在 Team ID 缺失时放行：当前应用或新包任一边读不到 Team ID
   都拒绝安装（ad-hoc 签名包无法绕过）。
 - 文件类型、常用 App、右键菜单三个「重置」都加了确认框；重置右键菜单同时清除

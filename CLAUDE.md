@@ -11,7 +11,7 @@
   （`cn.anwen.IClick.FinderSyncExt`，沙盒）。Team ID `33WRMMC62L`，App Group
   `group.33WRMMC62L.cn.anwen.IClick`。
 - Swift 6 语言模式（`SWIFT_VERSION = 6.0`），部署目标 macOS 15.0。工程是显式 `PBXGroup`
-  （`objectVersion = 90`），**不是**文件夹同步组：新增/移动文件要同步改 `project.pbxproj`。
+  （`objectVersion = 77`），**不是**文件夹同步组：新增/移动文件要同步改 `project.pbxproj`。
 - 没有 SwiftData、没有 XCTest target。纯逻辑回归用 `scripts/smoke-test.sh`。
 - 没有推送/通知通道：扩展与主应用通过 App Group 内的 Unix socket + 配置快照协作。
 
