@@ -38,6 +38,20 @@ class AppState: ObservableObject {
             objectWillChange.send()
         }
     }
+    /// 「移动到常用路径」子菜单的显示开关。
+    ///
+    /// 与「常用路径」分开：用户可能只想打开目录、不想在右键里放破坏性的移动操作。
+    /// 键不存在时默认开启（老配置里没有这个键）。
+    var showMoveToCommonDirs: Bool {
+        get {
+            guard let value = SharedSettings.object(forKey: "showMoveToCommonDirs") else { return true }
+            return (value as? Bool) ?? false
+        }
+        set {
+            SharedSettings.setMany(["showMoveToCommonDirs": newValue], bumpVersion: true)
+            objectWillChange.send()
+        }
+    }
     var showNewFiles: Bool {
         get { SharedSettings.bool(forKey: "showNewFiles") }
         set {
@@ -290,6 +304,7 @@ class AppState: ObservableObject {
             "submenuOrder": Self.defaultSubmenuOrder,
             "showNewFiles": true,
             "showCommonDirs": true,
+            "showMoveToCommonDirs": true,
             // 漏掉这个开关时，用户关掉「常用 App」子菜单后点「重置」，
             // 其余菜单项都恢复了，只有它还是关的。默认值见 showApps getter。
             "showSubmenuApps": true,

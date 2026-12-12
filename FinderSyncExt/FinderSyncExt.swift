@@ -708,11 +708,13 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
         return menuItem
     }
 
-    /// 「移动到常用目录」子菜单。由 `createMenuForToolbar` 在**有选中项**时调用，
-    /// 与「常用路径」子菜单共用 `showCommonDirs` 开关。
+    /// 「移动到常用目录」子菜单。由 `createMenuForToolbar` 在**有选中项**时调用。
+    ///
+    /// 开关独立于「常用路径」子菜单（`showMoveToCommonDirs`）：用户可能只想打开目录、
+    /// 不想在右键里出现破坏性的移动操作。默认开启，老配置没有这个键时也会显示。
     @MainActor
     private func createMoveToCommonDirMenuItem() -> NSMenuItem? {
-        guard appState.showCommonDirs else { return nil }
+        guard appState.showMoveToCommonDirs else { return nil }
         let commonDirs = appState.cdirs.filter { $0.enabled }
         guard !commonDirs.isEmpty else { return nil }
 

@@ -75,6 +75,21 @@ struct CommonDirsSettingTabView: View {
             } footer: {
                 Text("从右键菜单快速访问常用路径；选中文件后也可以直接移动到这些目录。")
             }
+
+            // 只有存在常用路径时才谈得上「移动到常用路径」。
+            // 开关放在这里而不是「右键菜单」页：它和上面的列表是同一份数据。
+            if !appState.cdirs.isEmpty {
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { appState.showMoveToCommonDirs },
+                        set: { appState.showMoveToCommonDirs = $0 }
+                    )) {
+                        Text("在右键菜单显示「移动到常用路径」")
+                    }
+                } footer: {
+                    Text("只在选中文件或文件夹时出现；移动目标为上方的常用路径，重名时自动加序号、不会覆盖。")
+                }
+            }
         }
         .formStyle(.grouped)
         .sheet(item: $editingItem) { item in

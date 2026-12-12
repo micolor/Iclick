@@ -107,7 +107,9 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(minWidth: 450, idealWidth: 600, maxWidth: 800)
+        // 不设 maxWidth：窗口现在是可缩放的（见 SettingsWindow），
+        // 卡在 800 会让用户拉宽窗口后右侧留白。
+        .frame(minWidth: 450, idealWidth: 600)
     }
 
     var body: some View {

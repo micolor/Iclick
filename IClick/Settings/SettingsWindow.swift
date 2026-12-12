@@ -18,6 +18,7 @@ struct SettingsWindow: Scene {
         Window("Settings", id: Constants.settingsWindowID) {
             SettingsView()
                 .environmentObject(appState)
+                .background(SettingsWindowConfigurator())
                 .onAppear {
                     onAppear()
                 }
@@ -26,7 +27,10 @@ struct SettingsWindow: Scene {
                     UpdateView(updateManager: updateManager)
                 }
         }
-        .windowResizability(.contentSize)
+        // 不要用 .contentSize：那会把窗口锁死在内容的理想尺寸上，绿灯因此变成
+        // 「+」（只能缩放、不能全屏），与系统设置、Finder 等窗口的绿灯样式不一致。
+        // 用默认的自动行为，窗口可自由调整、绿灯是可用的全屏按钮。
+        .windowResizability(.automatic)
         .defaultSize(width: 800, height: 500)
         // 启动时不要把这个窗口开出来。
         // 手记：SwiftUI 的 Window 场景默认在每次进程启动时present一次，所以扩展
@@ -43,4 +47,36 @@ struct SettingsWindow: Scene {
         .defaultLaunchBehavior(.suppressed)
     }
 
+}
+
+/// 把设置窗口配置成「标准可缩放窗口」：绿灯应该是「进入全屏」的对角箭头，
+/// 而不是受限的「+」。
+///
+/// SwiftUI 的 `Window` 场景 + `.defaultLaunchBehavior(.suppressed)` 下，
+/// 窗口有时拿不到 `.fullScreenPrimary`，绿灯就退化成 zoom 按钮。
+/// 仅靠 `.windowResizability(.automatic)` 不足以改变这一点（实测仍是「+」），
+/// 必须在拿到 NSWindow 后显式补上窗口样式与集合行为。
+private struct SettingsWindowConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async { Self.configure(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { Self.configure(nsView.window) }
+    }
+
+    private static func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        // 设置窗口不需要全屏，也不做一键放大：明确声明不支持全屏，
+        // 并把绿灯禁用。否则系统会把它当成「可缩放但不可全屏」的窗口，
+        // 悬停时显示一个误导性的「+」。
+        guard window.standardWindowButton(.zoomButton)?.isEnabled != false else { return }
+        window.collectionBehavior = [.managed, .fullScreenNone]
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        DiagnosticLog.shared.write(
+            "settings window: fullscreen disabled, behavior=\(window.collectionBehavior.rawValue)"
+        )
+    }
 }
