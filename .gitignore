@@ -61,5 +61,9 @@ DerivedData/
 
 # Claude Code settings
 .claude/
+
+# 本地签名配置（模板见 Config/Local.xcconfig.example）
+Config/Local.xcconfig
+
 # macOS
 .DS_Store

@@ -1,0 +1,339 @@
+name: Release
+
+# 打 tag 触发发布：git tag v1.0.9 && git push origin v1.0.9
+# tag 必须与 project.pbxproj 里的 MARKETING_VERSION 一致，否则在预检阶段失败。
+#
+# 需要在仓库 Settings → Secrets and variables → Actions 里配置：
+#   DEVELOPER_ID_P12           Developer ID Application 证书 .p12 的 base64
+#   DEVELOPER_ID_P12_PASSWORD  .p12 的导出密码
+#   KEYCHAIN_PASSWORD          临时 keychain 的密码（任意随机串）
+#   ASC_KEY_ID                 App Store Connect API Key ID
+#   ASC_ISSUER_ID              App Store Connect Issuer ID
+#   ASC_PRIVATE_KEY            AuthKey_<KEY_ID>.p8 的 base64
+#
+# 可选仓库变量（Variables）：
+#   DEVELOPMENT_TEAM           覆盖 Config/Shared.xcconfig 里的 Team ID
+#                              （默认 33WRMMC62L）
+#
+# App Group 默认派生为 group.$(DEVELOPMENT_TEAM).cn.anwen.IClick。
+# 一次性准备：开发者账号里必须已存在这个 App Group（扩展沙盒的 IPC 依赖它）。
+# -allowProvisioningUpdates 能创建 profile，但不会替你创建 App Group。
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的已有 tag（如 v1.0.9）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # 为空时由 Preflight 从 Config/Shared.xcconfig 读取。
+      TEAM_ID: ${{ vars.DEVELOPMENT_TEAM }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      # 与 ci.yml 保持同一套探测逻辑：镜像随时会移除旧 Xcode，
+      # 写死单个版本会让发布因为「找不到 Xcode」而失败。
+      - name: Select Xcode
+        run: |
+          for version in 26.3 26.2 26.1; do
+            candidate="/Applications/Xcode_${version}.app"
+            if [ -d "$candidate" ]; then
+              echo "Selecting $candidate"
+              sudo xcode-select -s "$candidate"
+              exit 0
+            fi
+          done
+          candidate="$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$candidate" ]; then
+            echo "Selecting fallback $candidate"
+            sudo xcode-select -s "$candidate"
+            exit 0
+          fi
+          echo "::error::镜像里找不到 Xcode 26+"
+          exit 1
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Preflight
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+
+          for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD KEYCHAIN_PASSWORD \
+                      ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            # 用 printenv 而不是 ${!name}：runner 上的 /bin/bash 可能是 3.2。
+            if [ -z "$(printenv "$name" || true)" ]; then
+              echo "::error::缺少 secret $name（见 workflow 顶部注释）"
+              exit 1
+            fi
+          done
+
+          # tag 与工程版本必须一致，避免把 1.0.9 的代码发成 v1.0.8。
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          PBX_VERSION="$(awk -F' = ' '/MARKETING_VERSION/ {gsub(/;/,"",$2); print $2; exit}' \
+            IClick.xcodeproj/project.pbxproj)"
+          echo "tag=$TAG version=$VERSION pbx=$PBX_VERSION"
+          if [ "$VERSION" != "$PBX_VERSION" ]; then
+            echo "::error::tag $TAG 与 MARKETING_VERSION $PBX_VERSION 不一致"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+          # Team ID / App Group 的唯一来源是 Config/Shared.xcconfig。
+          # 仓库变量 DEVELOPMENT_TEAM 可以覆盖，fork 后不必改文件。
+          CONFIG_TEAM="$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*//p' Config/Shared.xcconfig | tail -1)"
+          TEAM_ID="${TEAM_ID:-$CONFIG_TEAM}"
+          CONFIG_GROUP="$(sed -n 's/^[[:space:]]*APP_GROUP_IDENTIFIER[[:space:]]*=[[:space:]]*//p' Config/Shared.xcconfig | tail -1)"
+          APP_GROUP_IDENTIFIER="${APP_GROUP_IDENTIFIER:-$CONFIG_GROUP}"
+          APP_GROUP_IDENTIFIER="${APP_GROUP_IDENTIFIER//\$\(DEVELOPMENT_TEAM\)/$TEAM_ID}"
+          if [ -z "$TEAM_ID" ] || [ -z "$APP_GROUP_IDENTIFIER" ]; then
+            echo "::error::读不到 Team ID / App Group（检查 Config/Shared.xcconfig）"
+            exit 1
+          fi
+          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "APP_GROUP_IDENTIFIER=$APP_GROUP_IDENTIFIER" >> "$GITHUB_ENV"
+
+      # 发布前再跑一遍纯逻辑回归，避免 tag 指向一个 CI 没覆盖到的坏提交。
+      - name: Smoke tests
+        run: ./scripts/smoke-test.sh
+
+      - name: Import signing certificate
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          echo "$DEVELOPER_ID_P12" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" \
+            -k "$KEYCHAIN" \
+            -P "$DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          # 不设 partition list 时，codesign 会弹「允许访问钥匙串」的图形授权，
+          # 在无人值守的 runner 上表现为签名卡住/失败。
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" \
+            $(security list-keychains -d user | tr -d '"')
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk '/Developer ID Application/ {print $2; exit}')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::证书里没有 Developer ID Application 身份"
+            security find-identity -v -p codesigning "$KEYCHAIN" || true
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Prepare App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/private_keys"
+          echo "$ASC_PRIVATE_KEY" | base64 -d \
+            > "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      # archive 时就用 Developer ID 身份：扩展带 App Group entitlement，
+      # 必须让 Xcode 为两个 target 生成 Developer ID provisioning profile 并嵌入。
+      - name: Archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project IClick.xcodeproj \
+            -scheme IClick \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -archivePath "$RUNNER_TEMP/IClick.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            APP_GROUP_IDENTIFIER="$APP_GROUP_IDENTIFIER" \
+            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="Developer ID Application" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/archive.log"
+
+      - name: Export
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>developer-id</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>destination</key><string>export</string>
+            <key>compileBitcode</key><false/>
+            <key>stripSwiftSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/IClick.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+          APP="$(find "$RUNNER_TEMP/export" -maxdepth 1 -name '*.app' -print -quit)"
+          [ -n "$APP" ] || { echo "::error::导出目录里没有 .app"; ls -la "$RUNNER_TEMP/export"; exit 1; }
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Notarize app
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize-app.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize-app.zip" \
+            --key "$ASC_KEY_PATH" \
+            --key-id "$ASC_KEY_ID" \
+            --issuer "$ASC_ISSUER_ID" \
+            --wait --timeout 30m
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          # CI 的 launchd 会话偶尔无法完成 Gatekeeper 评估，这里只作提示；
+          # 是否公证成功以 notarytool 的 Accepted 与 stapler validate 为准。
+          spctl -a -vvv -t exec "$APP" \
+            || echo "::warning::spctl 未通过（CI 环境常见），以公证结果为准"
+
+      - name: Build DMG
+        run: |
+          set -euo pipefail
+          DMG="$RUNNER_TEMP/IClick-${VERSION}.dmg"
+          mkdir -p "$RUNNER_TEMP/dmgroot"
+          cp -R "$APP" "$RUNNER_TEMP/dmgroot/"
+          ln -s /Applications "$RUNNER_TEMP/dmgroot/Applications"
+          hdiutil create -volname "IClick" \
+            -srcfolder "$RUNNER_TEMP/dmgroot" \
+            -ov -format UDZO "$DMG"
+          codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: Notarize DMG
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          xcrun notarytool submit "$DMG" \
+            --key "$ASC_KEY_PATH" \
+            --key-id "$ASC_KEY_ID" \
+            --issuer "$ASC_ISSUER_ID" \
+            --wait --timeout 30m
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl -a -t open --context context:primary-signature -v "$DMG" \
+            || echo "::warning::DMG spctl 未通过（CI 环境常见），以公证结果为准"
+
+      # 更新器优先选 .app.zip，其次 .dmg；两个都发，保证新旧客户端都能升级。
+      # GitHub 会为新资产计算 sha256 digest，UpdateVerifier 用它校验下载包。
+      - name: Package release assets
+        run: |
+          set -euo pipefail
+          ZIP="$RUNNER_TEMP/IClick-${VERSION}.app.zip"
+          ditto -c -k --keepParent "$APP" "$ZIP"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## " ver "([[:space:]]|$)" { flag = 1; next }
+            flag && /^## / { exit }
+            flag { print }
+          ' CHANGELOG.md > "$NOTES"
+          [ -s "$NOTES" ] || rm -f "$NOTES"
+          echo "NOTES=$NOTES" >> "$GITHUB_ENV"
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          if [ -s "${NOTES:-}" ]; then
+            NOTES_ARGS=(--notes-file "$NOTES")
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "$DMG" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "$DMG" \
+              --title "IClick ${VERSION}" \
+              --verify-tag \
+              "${NOTES_ARGS[@]}"
+          fi
+
+      - name: Upload workflow artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iclick-release-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/IClick-*.app.zip
+            ${{ runner.temp }}/IClick-*.dmg
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Cleanup keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/private_keys"

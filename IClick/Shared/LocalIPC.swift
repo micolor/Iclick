@@ -139,7 +139,15 @@ enum LocalIPC {
         let bundleID = dict[kSecCodeInfoIdentifier as String] as? String
         let teamID = dict[kSecCodeInfoTeamIdentifier as String] as? String
         DiagnosticLog.shared.write("ipc peer pid=\(pid) bundle=\(bundleID ?? "nil") team=\(teamID ?? "nil")")
-        return bundleID == "cn.anwen.IClick.FinderSyncExt" && teamID == "33WRMMC62L"
+
+        // 期望的 Team ID 来自 Info.plist（由 xcconfig 注入）。读不到就 fail closed：
+        // 宁可 IPC 全失败，也不能因为配置缺失而放行任意对端。
+        let expectedTeam = Constants.teamIdentifier
+        guard !expectedTeam.isEmpty else {
+            DiagnosticLog.shared.write("ipc peer pid=\(pid) 本进程缺少 TeamIdentifier，拒绝所有对端")
+            return false
+        }
+        return bundleID == "cn.anwen.IClick.FinderSyncExt" && teamID == expectedTeam
     }
 }
 

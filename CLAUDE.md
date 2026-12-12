@@ -8,8 +8,10 @@
 - macOS 15+ 菜单栏应用 + FinderSync 扩展。界面用 SwiftUI；AppKit 只用于平台必须的场景
   （Finder 菜单 `NSMenu`、弹窗 `NSAlert`、`NSOpenPanel`、`NSWorkspace`、剪贴板、状态栏）。
 - 两个 target：`Iclick`（`cn.anwen.IClick`，非沙盒，常驻）与 `FinderSyncExt`
-  （`cn.anwen.IClick.FinderSyncExt`，沙盒）。Team ID `33WRMMC62L`，App Group
-  `group.33WRMMC62L.cn.anwen.IClick`。
+  （`cn.anwen.IClick.FinderSyncExt`，沙盒）。Team ID 与 App Group 的唯一来源是
+  `Config/Shared.xcconfig`（默认 Team `33WRMMC62L`，App Group 派生为
+  `group.$(DEVELOPMENT_TEAM).cn.anwen.IClick`）；本地覆盖用 `Config/Local.xcconfig`
+  （已 gitignore）。entitlements 与 Info.plist 只引用变量，Swift 从 Info.plist 读。
 - Swift 6 语言模式（`SWIFT_VERSION = 6.0`），部署目标 macOS 15.0。工程是显式 `PBXGroup`
   （`objectVersion = 77`），**不是**文件夹同步组：新增/移动文件要同步改 `project.pbxproj`。
 - 没有 SwiftData、没有 XCTest target。纯逻辑回归用 `scripts/smoke-test.sh`。
@@ -73,7 +75,8 @@ Iclick.app（非沙盒、常驻）
 ### IPC（Extension → App）
 
 - 通道：App Group 容器里的 `ipc.sock`（`LocalIPC`），帧格式为 4 字节大端长度 + JSON。
-- 主应用只接受签名主体为 `cn.anwen.IClick.FinderSyncExt` / Team `33WRMMC62L` 的对端；
+- 主应用只接受签名主体为 `cn.anwen.IClick.FinderSyncExt`、且 Team ID 与本进程
+  `Constants.teamIdentifier` 一致的对端；
   用 `LOCAL_PEERPID` + `SecCodeCopyGuestWithAttributes` 校验，**不信任消息里的自述**。
 - 动作字符串：`open`、`actioning`、`Create File`、`common-dirs`、`move-to`、
   `authorize-dir`、`ping`；`ack` 只用于确认收到。
@@ -95,6 +98,7 @@ Iclick.app（非沙盒、常驻）
 ## 目录与 target 边界
 
 ```
+Config/                    # 签名身份 / App Group（Shared.xcconfig；Local.xcconfig 不入库）
 IClick/
 ├── App/                    # 仅主应用：入口、AppDelegate 扩展、MenuBarView
 ├── Shared/                 # 两个 target 都编译
@@ -185,6 +189,8 @@ scripts/                    # build-local / smoke-test / collect-diagnostics
 ### 工程规则
 
 - 只用 Swift 6 语法；UI 只用 SwiftUI（Finder 菜单/系统弹窗等平台强制场景除外）。
+- 不在源码、entitlements、pbxproj 里硬编码 Team ID / App Group；一律从
+  `Config/Shared.xcconfig` 经 Info.plist 或 `$(APP_GROUP_IDENTIFIER)` 取。
 - 不引入 SwiftData；不恢复 DistributedNotificationCenter；不使用 security-scoped bookmarks
   （主应用非沙盒）。
 - `@AppLog` 用于结构化日志；重要动作/失败同时写 `DiagnosticLog`（纯文本、2MB 轮转）。

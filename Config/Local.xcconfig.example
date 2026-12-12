@@ -1,0 +1,9 @@
+// 复制为 Config/Local.xcconfig 后填写自己的签名信息。不要提交 Local.xcconfig。
+//
+// DEVELOPMENT_TEAM 决定 App Group 的默认名字：
+//   group.$(DEVELOPMENT_TEAM).cn.anwen.IClick
+// 如果开发者账号里用的是别的 App Group 名，取消下面一行并改成实际值；
+// 它必须与账号里注册的 App Group 完全一致。
+
+DEVELOPMENT_TEAM = YOURTEAMID
+// APP_GROUP_IDENTIFIER = group.YOURTEAMID.cn.anwen.IClick

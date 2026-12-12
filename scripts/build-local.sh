@@ -49,6 +49,26 @@ SIGN_ID="${SIGN_ID:-}"
 # 否则模板里的旧文案会让新增菜单项显示英文（见下方「同步本地化字符串」）。
 TEMPLATE="${TEMPLATE:-$INSTALL_PATH}"
 
+# 从 Config/Shared.xcconfig + Config/Local.xcconfig 读取构建变量。
+# 顺序与 Xcode 一致：Local 在后，覆盖 Shared。环境变量优先级最高，便于临时覆盖。
+xcconfig_value() {
+    local key="$1" value="" file current
+    for file in "$REPO_ROOT/Config/Shared.xcconfig" "$REPO_ROOT/Config/Local.xcconfig"; do
+        [ -f "$file" ] || continue
+        current="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$file" | tail -1)"
+        if [ -n "$current" ]; then
+            value="$current"
+        fi
+    done
+    printf '%s' "$value"
+}
+
+TEAM_ID="${DEVELOPMENT_TEAM:-$(xcconfig_value DEVELOPMENT_TEAM)}"
+APP_GROUP_IDENTIFIER="${APP_GROUP_IDENTIFIER:-$(xcconfig_value APP_GROUP_IDENTIFIER)}"
+# APP_GROUP_IDENTIFIER 在 Shared.xcconfig 里派生自 DEVELOPMENT_TEAM；
+# 换成 Local 的 Team ID 后要重新展开，否则会写成旧 Team 的群组名。
+APP_GROUP_IDENTIFIER="${APP_GROUP_IDENTIFIER//\$\(DEVELOPMENT_TEAM\)/$TEAM_ID}"
+
 # ---------------------------------------------------------------- 工具函数
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -100,7 +120,11 @@ ensure_entitlements() {
         printf '<?xml version="1.0" encoding="UTF-8"?>\n'
         printf '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
         printf '<plist version="1.0">\n<dict>\n'
-        plutil -convert xml1 -o - "$src" | sed -n '/^<dict>$/,/^<\/dict>$/p' | sed '1d;$d'
+        # entitlements 里的 $(APP_GROUP_IDENTIFIER) 由 Xcode 在签名时展开；
+        # 手工 codesign 不会，必须先在这里替换成实际值。
+        plutil -convert xml1 -o - "$src" \
+            | sed "s|\$(APP_GROUP_IDENTIFIER)|$APP_GROUP_IDENTIFIER|g" \
+            | sed -n '/^<dict>$/,/^<\/dict>$/p' | sed '1d;$d'
         local key
         for key in "$@"; do
             printf '\t<key>%s</key>\n\t<true/>\n' "$key"
@@ -151,9 +175,13 @@ if [ -z "$SIGN_ID" ]; then
         | head -1 || true)"
 fi
 [ -n "$SIGN_ID" ] || die "找不到可用的代码签名证书，可用 SIGN_ID 环境变量指定"
+[ -n "$TEAM_ID" ] || die "读不到 DEVELOPMENT_TEAM（检查 Config/Shared.xcconfig）"
+[ -n "$APP_GROUP_IDENTIFIER" ] || die "读不到 APP_GROUP_IDENTIFIER（检查 Config/Shared.xcconfig）"
 
 ok "SDK: $SDK (Version $DEP_SDK_VERSION)"
 ok "签名身份: $SIGN_ID"
+ok "Team ID: $TEAM_ID"
+ok "App Group: $APP_GROUP_IDENTIFIER"
 ok "bundle 模板: $TEMPLATE"
 
 # ---------------------------------------------------------------- 依赖
@@ -293,6 +321,23 @@ else
     printf '  \033[1;33m!\033[0m 找不到 xcstringstool，跳过本地化同步（新增文案可能显示英文）\n' >&2
 fi
 
+# ---------------------------------------------------------------- 注入运行时常量
+
+# Xcode 构建会在处理 Info.plist 时展开 $(APP_GROUP_IDENTIFIER) / $(DEVELOPMENT_TEAM)，
+# 手工构建复制的是模板里的旧 Info.plist，必须自己写进去；否则 Constants 会读到空值，
+# App Group 路径退化成 "Library/Group Containers/"。
+set_plist_key() {
+    local plist="$1" key="$2" value="$3"
+    plutil -remove "$key" "$plist" 2>/dev/null || true
+    plutil -insert "$key" -string "$value" "$plist"
+}
+
+set_plist_key "$APP/Contents/Info.plist" AppGroupIdentifier "$APP_GROUP_IDENTIFIER"
+set_plist_key "$APP/Contents/Info.plist" TeamIdentifier "$TEAM_ID"
+set_plist_key "$EXT/Contents/Info.plist" AppGroupIdentifier "$APP_GROUP_IDENTIFIER"
+set_plist_key "$EXT/Contents/Info.plist" TeamIdentifier "$TEAM_ID"
+ok "已注入 AppGroupIdentifier / TeamIdentifier"
+
 # ---------------------------------------------------------------- 签名（先内层后外层）
 
 log "签名"
@@ -312,9 +357,9 @@ codesign -d --entitlements - "$EXT" 2>&1 | grep -q 'com.apple.security.app-sandb
     || die "扩展签名里缺少 app-sandbox —— 系统会拒绝注册，Finder 右键菜单将失效"
 # App Group 权限同理：漏了不报错，只是扩展读不到群组容器里的自定义图标
 # （扩展是沙盒进程，读不到主应用的 Application Support）。同样静默，所以也校验。
-codesign -d --entitlements - "$EXT" 2>&1 | grep -q 'com.apple.security.application-groups' \
-    || die "扩展签名里缺少 application-groups —— Finder 菜单里的自定义图标会失效"
-ok "签名校验通过（扩展含 app-sandbox 与 application-groups）"
+codesign -d --entitlements - "$EXT" 2>&1 | grep -q "$APP_GROUP_IDENTIFIER" \
+    || die "扩展签名里的 App Group 不是 $APP_GROUP_IDENTIFIER —— 扩展将读不到群组容器"
+ok "签名校验通过（扩展含 app-sandbox 与 $APP_GROUP_IDENTIFIER）"
 
 # ---------------------------------------------------------------- 安装
 

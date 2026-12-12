@@ -119,7 +119,7 @@ public class Utils {
     /// `~/Library/Application Support`（那是主应用的真实路径，不是它的容器），
     /// 图标存在那儿时扩展里的 `NSImage(contentsOfFile:)` 恒为 nil ——
     /// 表现是设置界面里图标正常、Finder 右键菜单里静默变回系统图标。
-    /// 扩展的 entitlements 里已经有 group.33WRMMC62L.cn.anwen.IClick 的访问权限。
+    /// 扩展的 entitlements 里已经有同一个 App Group 的访问权限（见 Config/Shared.xcconfig）。
     ///
     /// `containerURL(forSecurityApplicationGroupIdentifier:)` 在这里不能用：主应用**没有**
     /// 沙盒，也就没有该 entitlement，这个 API 会返回 nil，所以直接拼标准路径。

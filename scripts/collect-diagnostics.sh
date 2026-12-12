@@ -7,9 +7,29 @@
 #
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# App Group 的唯一来源是 Config/Shared.xcconfig（Local.xcconfig 可覆盖）。
+# 这里不能调 xcodebuild：诊断脚本要能在没有 Xcode 许可的机器上跑。
+xcconfig_value() {
+    local key="$1" value="" file current
+    for file in "$REPO_ROOT/Config/Shared.xcconfig" "$REPO_ROOT/Config/Local.xcconfig"; do
+        [ -f "$file" ] || continue
+        current="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$file" | tail -1)"
+        if [ -n "$current" ]; then
+            value="$current"
+        fi
+    done
+    printf '%s' "$value"
+}
+
+TEAM_ID="$(xcconfig_value DEVELOPMENT_TEAM)"
+APP_GROUP_IDENTIFIER="$(xcconfig_value APP_GROUP_IDENTIFIER)"
+APP_GROUP_IDENTIFIER="${APP_GROUP_IDENTIFIER//\$\(DEVELOPMENT_TEAM\)/$TEAM_ID}"
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$HOME/Desktop/IClick-diagnostics-$STAMP"
-GROUP_DIR="$HOME/Library/Group Containers/group.33WRMMC62L.cn.anwen.IClick"
+GROUP_DIR="$HOME/Library/Group Containers/$APP_GROUP_IDENTIFIER"
 APP_DIR="$HOME/Library/Application Support/IClick"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -41,7 +61,7 @@ cp "$APP_DIR/SharedSettings.plist" "$OUT/SharedSettings.plist" 2>/dev/null || tr
     sfltool dumpbtm 2>/dev/null | grep -B7 -A2 "Bundle Identifier: cn.anwen.IClick" || true
     echo
     echo "== preferences (menu bar flag) =="
-    defaults read group.33WRMMC62L.cn.anwen.IClick showMenuBarExtra 2>/dev/null || true
+    defaults read "$APP_GROUP_IDENTIFIER" showMenuBarExtra 2>/dev/null || true
     defaults read cn.anwen.IClick showMenuBarExtra 2>/dev/null || true
     echo
     echo "== app-reported Full Disk Access =="

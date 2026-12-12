@@ -13,7 +13,8 @@
 	       带这条 → 群组容器可读可写；去掉 → 读写都失败，且 containerURL 仍会返回路径（会骗人）。 -->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.33WRMMC62L.cn.anwen.IClick</string>
+		<!-- 来自 Config/Shared.xcconfig，Xcode 签名时展开成实际 App Group。 -->
+		<string>$(APP_GROUP_IDENTIFIER)</string>
 	</array>
 	<!-- 扩展 → 主应用的动作通道是 App Group 容器里的 Unix domain socket。
 	     App Sandbox 把 socket 连接归到 network-outbound，没有这条时

@@ -256,14 +256,15 @@ if let foreignApp = foreignApp {
         try UpdateVerifier.verifyAppBundle(
             foreignApp,
             expectedBundleID: "cn.anwen.IClick",
-            expectedTeamID: "33WRMMC62L"
+            // bundle id 检查先失败，这里的 Team ID 不会参与判断。
+            expectedTeamID: "IRRELEVANT"
         )
     } catch { idRejected = true }
     check(idRejected, "更新校验: bundle id 不一致拒绝")
 
     var emptyRejected = false
     do {
-        try UpdateVerifier.verifyAppBundle(foreignApp, expectedBundleID: "", expectedTeamID: "33WRMMC62L")
+        try UpdateVerifier.verifyAppBundle(foreignApp, expectedBundleID: "", expectedTeamID: "IRRELEVANT")
     } catch { emptyRejected = true }
     check(emptyRejected, "更新校验: 读不到当前应用标识时拒绝")
 } else {
@@ -274,26 +275,32 @@ if let foreignApp = foreignApp {
 // CI runner 上没有安装本应用，这里跳过（不记为失败）。
 let installedApp = URL(fileURLWithPath: "/Applications/Iclick.app")
 if FileManager.default.fileExists(atPath: installedApp.path) {
-    do {
-        try UpdateVerifier.verifyAppBundle(
-            installedApp,
-            expectedBundleID: "cn.anwen.IClick",
-            expectedTeamID: "33WRMMC62L"
-        )
-        check(true, "更新校验: 合法更新包通过")
-    } catch {
-        check(false, "更新校验: 合法更新包通过（抛错: \(error.localizedDescription)）")
-    }
+    // Team ID 从已安装副本的签名里读，不在测试里写死 —— 否则改 xcconfig 后
+    // 这个正向断言会无缘无故失败。
+    if let installedTeam = UpdateVerifier.teamIdentifier(of: installedApp), !installedTeam.isEmpty {
+        do {
+            try UpdateVerifier.verifyAppBundle(
+                installedApp,
+                expectedBundleID: "cn.anwen.IClick",
+                expectedTeamID: installedTeam
+            )
+            check(true, "更新校验: 合法更新包通过")
+        } catch {
+            check(false, "更新校验: 合法更新包通过（抛错: \(error.localizedDescription)）")
+        }
 
-    var teamRejected = false
-    do {
-        try UpdateVerifier.verifyAppBundle(
-            installedApp,
-            expectedBundleID: "cn.anwen.IClick",
-            expectedTeamID: "XXXXXXXXXX"
-        )
-    } catch { teamRejected = true }
-    check(teamRejected, "更新校验: 签名主体不一致拒绝")
+        var teamRejected = false
+        do {
+            try UpdateVerifier.verifyAppBundle(
+                installedApp,
+                expectedBundleID: "cn.anwen.IClick",
+                expectedTeamID: installedTeam + "X"
+            )
+        } catch { teamRejected = true }
+        check(teamRejected, "更新校验: 签名主体不一致拒绝")
+    } else {
+        print("SKIP  更新校验: 读不到已安装副本的 Team ID，跳过签名断言")
+    }
 } else {
     print("SKIP  更新校验: /Applications/Iclick.app 不存在，跳过签名断言")
 }

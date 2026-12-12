@@ -16,6 +16,25 @@
 
 ---
 
+## 🛠 从源码构建
+
+```bash
+git clone https://github.com/micolor/IClick.git
+cd IClick
+cp Config/Local.xcconfig.example Config/Local.xcconfig
+# 编辑 Config/Local.xcconfig，把 DEVELOPMENT_TEAM 换成自己的 Team ID
+open IClick.xcodeproj
+```
+
+Team ID 与 App Group 的唯一来源是 `Config/Shared.xcconfig`，entitlements 和
+Info.plist 只引用变量，不需要改工程文件。**fork 时还要改 bundle identifier**
+（`cn.anwen.IClick` 已被占用，Xcode 无法在你的账号下注册同名 App ID），并在开发者
+账号里注册对应的 App Group。
+
+命令行构建与发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+---
+
 ## ✨ 功能特性
 
 ### 🎯 右键操作

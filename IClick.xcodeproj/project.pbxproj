@@ -107,6 +107,8 @@
 		A10B00012EA0000100000001 /* AppDelegate+Transfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate+Transfer.swift"; sourceTree = "<group>"; };
 		5C119D0C2BBE9B9B00B2D7C4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5C119D0F2BBE9B9B00B2D7C4 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		A10E00012EB0000100000001 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		A10E00022EB0000100000002 /* Local.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Local.xcconfig.example"; sourceTree = "<group>"; };
 		5C119D112BBE9B9B00B2D7C4 /* IClick.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = IClick.entitlements; sourceTree = "<group>"; };
 		5C119D112BBE9B9B00B2D7C5 /* IClickDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = IClickDebug.entitlements; sourceTree = "<group>"; };
 		5C119D172BBE9C8F00B2D7C4 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
@@ -163,9 +165,19 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A10E00032EB0000100000003 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				A10E00012EB0000100000001 /* Shared.xcconfig */,
+				A10E00022EB0000100000002 /* Local.xcconfig.example */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		5C119CFA2BBE9B9900B2D7C4 = {
 			isa = PBXGroup;
 			children = (
+				A10E00032EB0000100000003 /* Config */,
 				5C50D2542BBEB27900DF31AA /* README.md */,
 				5C119D052BBE9B9900B2D7C4 /* IClick */,
 				5C119D312BBEA9AC00B2D7C4 /* FinderSyncExt */,
@@ -482,6 +494,7 @@
 /* Begin XCBuildConfiguration section */
 		5C119D122BBE9B9B00B2D7C4 /* Debug configuration for PBXProject "IClick" */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10E00012EB0000100000001 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -517,7 +530,6 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 33WRMMC62L;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -554,6 +566,7 @@
 		};
 		5C119D132BBE9B9B00B2D7C4 /* Release configuration for PBXProject "IClick" */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10E00012EB0000100000001 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -590,7 +603,6 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 33WRMMC62L;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = NO;

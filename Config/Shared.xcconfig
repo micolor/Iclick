@@ -1,0 +1,17 @@
+// 共享构建配置：随仓库提交。
+//
+// Team ID 与 App Group 的唯一来源：
+//   - FinderSyncExt.entitlements 用 $(APP_GROUP_IDENTIFIER) 引用；
+//   - 两个 Info.plist 把 $(DEVELOPMENT_TEAM) / $(APP_GROUP_IDENTIFIER) 注入成
+//     TeamIdentifier / AppGroupIdentifier；
+//   - Swift 代码从 Info.plist 读取，不再硬编码。
+//
+// 本地开发：复制 Local.xcconfig.example 为 Local.xcconfig，改成自己的 Team ID。
+// Local.xcconfig 已被 .gitignore 忽略，会覆盖下面的默认值。
+
+DEVELOPMENT_TEAM = 33WRMMC62L
+APP_GROUP_IDENTIFIER = group.$(DEVELOPMENT_TEAM).cn.anwen.IClick
+
+// 必须放在文件末尾：后赋值的变量覆盖先赋值的，Local.xcconfig 才能盖住上面的默认值。
+// 使用 #include? 而不是 #include：没有本地配置时构建照常进行。
+#include? "Local.xcconfig"

@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- 由 Config/Shared.xcconfig 注入；Swift 代码从 Info.plist 读取，避免硬编码 Team ID。 -->
+	<key>AppGroupIdentifier</key>
+	<string>$(APP_GROUP_IDENTIFIER)</string>
+	<key>TeamIdentifier</key>
+	<string>$(DEVELOPMENT_TEAM)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- 所有网络请求使用 HTTPS，无需例外。App Store 版本不含内置更新器 -->

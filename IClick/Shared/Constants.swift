@@ -42,7 +42,15 @@ public enum Constants {
         HomedirPath + "/Desktop/danger/",
         HomedirPath + "/Applications/"
     ] + systemDirs
-    static let suitName = "group.33WRMMC62L.cn.anwen.IClick"
+    /// App Group 标识符。唯一来源是 Config/Shared.xcconfig 的 APP_GROUP_IDENTIFIER，
+    /// 构建时由 $(APP_GROUP_IDENTIFIER) 注入 Info.plist，这里只负责读取。
+    /// 源码里不写 Team ID，fork 后只需要改 xcconfig（或 Local.xcconfig）。
+    static let suitName: String =
+        Bundle.main.object(forInfoDictionaryKey: "AppGroupIdentifier") as? String ?? ""
+
+    /// 本进程签名所用的 Team ID，用于 IPC 对端校验。来源同上。
+    static let teamIdentifier: String =
+        Bundle.main.object(forInfoDictionaryKey: "TeamIdentifier") as? String ?? ""
 
     enum FullDiskAccessStatus {
         case granted
