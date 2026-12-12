@@ -357,9 +357,9 @@ codesign -d --entitlements - "$EXT" 2>&1 | grep -q 'com.apple.security.app-sandb
     || die "扩展签名里缺少 app-sandbox —— 系统会拒绝注册，Finder 右键菜单将失效"
 # App Group 权限同理：漏了不报错，只是扩展读不到群组容器里的自定义图标
 # （扩展是沙盒进程，读不到主应用的 Application Support）。同样静默，所以也校验。
-codesign -d --entitlements - "$EXT" 2>&1 | grep -q "$APP_GROUP_IDENTIFIER" \
-    || die "扩展签名里的 App Group 不是 $APP_GROUP_IDENTIFIER —— 扩展将读不到群组容器"
-ok "签名校验通过（扩展含 app-sandbox 与 $APP_GROUP_IDENTIFIER）"
+codesign -d --entitlements - "$EXT" 2>&1 | grep -q "${APP_GROUP_IDENTIFIER}" \
+    || die "扩展签名里的 App Group 不是 ${APP_GROUP_IDENTIFIER} —— 扩展将读不到群组容器"
+ok "签名校验通过（扩展含 app-sandbox 与 ${APP_GROUP_IDENTIFIER}）"
 
 # ---------------------------------------------------------------- 安装
 
