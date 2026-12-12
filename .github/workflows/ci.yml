@@ -12,9 +12,32 @@ jobs:
       - uses: actions/checkout@v4
 
       # macos-15 镜像默认 Xcode 16.4（Swift 6.1），工程使用 Swift 6.2 语言特性，
-      # 且工程格式与最新工具链对齐。固定到镜像里已有的 Xcode 26.3。
+      # 且工程格式与最新工具链对齐，必须选一个 26.x。
+      #
+      # 不写死单个版本：GitHub 会随时把旧版本从镜像里移除，写死会让 CI 因为
+      # 「找不到 Xcode」而红掉，且失败原因与代码无关。这里按 26.3 → 26.2 → 26.1
+      # 顺序探测，都没有就退到镜像里最高的 26+/27+，只有镜像连 26 都没有才报错。
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+        run: |
+          for version in 26.3 26.2 26.1; do
+            candidate="/Applications/Xcode_${version}.app"
+            if [ -d "$candidate" ]; then
+              echo "Selecting $candidate"
+              sudo xcode-select -s "$candidate"
+              exit 0
+            fi
+          done
+          # 列表全部落空时（镜像已经升级到 27.x），退而选镜像里版本最高的 26+/27+，
+          # 而不是直接失败。最低要求是 Swift 6.2 工具链。
+          candidate="$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$candidate" ]; then
+            echo "Selecting fallback $candidate"
+            sudo xcode-select -s "$candidate"
+            exit 0
+          fi
+          echo "::error::镜像里找不到 Xcode 26+（默认的 16.4 / Swift 6.1 编译不了本工程）"
+          ls -d /Applications/Xcode*.app || true
+          exit 1
 
       - name: Toolchain
         run: |

@@ -49,13 +49,13 @@ struct SettingsWindow: Scene {
 
 }
 
-/// 把设置窗口配置成「标准可缩放窗口」：绿灯应该是「进入全屏」的对角箭头，
-/// 而不是受限的「+」。
+/// 设置窗口不需要全屏，也不需要「一键放大」：这里显式声明不支持全屏，
+/// 并禁用绿灯（zoom button），避免悬停时出现误导性的「+」。
 ///
-/// SwiftUI 的 `Window` 场景 + `.defaultLaunchBehavior(.suppressed)` 下，
-/// 窗口有时拿不到 `.fullScreenPrimary`，绿灯就退化成 zoom 按钮。
-/// 仅靠 `.windowResizability(.automatic)` 不足以改变这一点（实测仍是「+」），
-/// 必须在拿到 NSWindow 后显式补上窗口样式与集合行为。
+/// 背景：SwiftUI 的 `Window` 场景给窗口带的是 `.fullScreenNone`，
+/// 而 `.windowResizability(.automatic)` 又让窗口可缩放 —— 两者组合下
+/// 系统把绿灯渲染成受限的 zoom 按钮（悬停显示「+」），与系统设置等窗口不一致。
+/// 用户明确不需要这个能力，直接禁用比「假装支持全屏」干净。
 private struct SettingsWindowConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)

@@ -143,8 +143,10 @@
   （只注销不够，Spotlight 仍会索引磁盘上的 .app）。
 - CI 构建失败：`macos-15` runner 默认 Xcode 16.4（Swift 6.1），与工程的
   Swift 6.2 / `objectVersion = 90` 不匹配，`xcodebuild` 以 exit code 65 退出。
-  CI 固定到镜像自带的 Xcode 26.3，失败时把关键错误回显成 annotation；工程本身
-  是显式 `PBXGroup`，格式同时降到 `objectVersion = 77`，Xcode 16.4 与 27 都能打开。
+  CI 优先使用镜像自带的 Xcode 26.3（按 26.3 → 26.2 → 26.1 → 最新 26+/27+ 顺序探测，
+  镜像移除某个版本时不会因为「找不到 Xcode」而红），失败时把关键错误回显成
+  annotation；工程本身是显式 `PBXGroup`，格式同时降到 `objectVersion = 77`，
+  Xcode 16.4 与 27 都能打开。
   `smoke-test.sh` 的 `swiftc` / SDK 也改为跟随 `xcode-select`，不再写死
   `/Applications/Xcode.app`（否则会拿 16.4 的编译器去配 26.x 的 SDK）。
 - 扩展里判断是否输出 debug 日志改用 `OSLog.isEnabled(type:)`：`Logger.isEnabled`
