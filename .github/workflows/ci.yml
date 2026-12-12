@@ -11,6 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # macos-15 镜像默认 Xcode 16.4（Swift 6.1），工程使用 Swift 6.2 语言特性，
+      # 且工程格式与最新工具链对齐。固定到镜像里已有的 Xcode 26.3。
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
       - name: Toolchain
         run: |
           xcodebuild -version
@@ -19,11 +24,18 @@ jobs:
       - name: Smoke tests
         run: ./scripts/smoke-test.sh
 
+      # 失败时把关键行回显成 annotation，公开仓库也能在 checks API 里直接看到，
+      # 不必登录后翻构建日志。
       - name: Build
         run: |
-          xcodebuild \
+          set -o pipefail
+          if ! xcodebuild \
             -project IClick.xcodeproj \
             -scheme IClick \
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee /tmp/iclick-build.log; then
+            grep -E "error:|BUILD FAILED|requires Xcode|xcodebuild:" /tmp/iclick-build.log \
+              | head -20 | sed 's/^/::error::/' || true
+            exit 65
+          fi
