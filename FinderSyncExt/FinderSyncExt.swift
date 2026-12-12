@@ -10,7 +10,11 @@ import AppKit
 import UniformTypeIdentifiers
 import OSLog
 
-private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "IClick", category: "FinderOpen")
+private let logSubsystem = Bundle.main.bundleIdentifier ?? "IClick"
+private let logger = Logger(subsystem: logSubsystem, category: "FinderOpen")
+/// SDK 26.2 还没有 `Logger.isEnabled(type:)`，用同一 subsystem/category 的 OSLog
+/// 判断级别；这个接口从 Swift 3 起就有，旧工具链也能编译。
+private let logHandle = OSLog(subsystem: logSubsystem, category: "FinderOpen")
 
 class FinderSyncExt: FIFinderSync, @unchecked Sendable {
     var myFolderURL = URL(fileURLWithPath: "/")
@@ -280,7 +284,7 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
         // 目录多的时候等于持续写磁盘。降为 debug（debug 不落盘、默认不采集）。
         // OSLog 的插值参数是立即求值的：debug 没开启时也要付出 url.path 的计算
         // 与消息构造成本。热点回调先问一句再决定要不要构建日志。
-        if logger.isEnabled(type: .debug) {
+        if logHandle.isEnabled(type: .debug) {
             logger.debug("beginObservingDirectoryAtURL: \(url.path, privacy: .public)")
             for dir in FIFinderSyncController.default().directoryURLs ?? [] {
                 logger.debug("Sync directory set to \(dir.path, privacy: .public)")
@@ -297,7 +301,7 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
         // 此回调在 Finder 为每个文件请求角标时都会调用，属于热点，保持 debug。
         // OSLog 插值参数立即求值，debug 未开启时也要算 url.path；先判断级别，
         // 大目录下能省掉成千上万次无用的路径构造。
-        if logger.isEnabled(type: .debug) {
+        if logHandle.isEnabled(type: .debug) {
             logger.debug("requestBadgeIdentifierForURL: \(url.path, privacy: .public)")
         }
     }
