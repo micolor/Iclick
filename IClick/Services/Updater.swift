@@ -5,9 +5,7 @@
 //  Created by 李旭 on 2025/9/21.
 //
 
-import CryptoKit
 import Foundation
-import Security
 import SwiftUI
 
 // MARK: - 数据模型
@@ -251,13 +249,22 @@ class UpdateManager: ObservableObject {
 
             // GitHub 对新上传的资源会给出 sha256，有就先校验再解压
             if let digest = asset.digest, digest.lowercased().hasPrefix("sha256:") {
-                try verifySHA256(fileURL: packageURL, expectedHex: String(digest.dropFirst("sha256:".count)))
+                try UpdateVerifier.verifySHA256(
+                    fileURL: packageURL,
+                    expectedHex: String(digest.dropFirst("sha256:".count))
+                )
             }
 
             let extracted = try await prepareAppBundle(from: packageURL, assetName: asset.name)
             extractionRoot = extracted.root
 
-            try verifyAppBundle(extracted.app)
+            // 校验逻辑在 UpdateVerifier 里（smoke test 直接覆盖）。
+            // 当前应用读不到 bundle id / Team ID 时同样会拒绝安装。
+            try UpdateVerifier.verifyAppBundle(
+                extracted.app,
+                expectedBundleID: Bundle.main.bundleIdentifier ?? "",
+                expectedTeamID: UpdateVerifier.teamIdentifier(of: Bundle.main.bundleURL)
+            )
             try await installApplication(appURL: extracted.app)
 
             // 安装完成后清掉「有可用更新」状态：否则用户选「稍后重启」后，
@@ -278,63 +285,6 @@ class UpdateManager: ObservableObject {
         if let extractionRoot { try? FileManager.default.removeItem(at: extractionRoot) }
 
         isDownloading = false
-    }
-
-    /// 校验下载文件的 SHA-256（仅当 release 提供了 digest 时调用）
-    private func verifySHA256(fileURL: URL, expectedHex: String) throws {
-        let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-        let actualHex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        guard actualHex.caseInsensitiveCompare(expectedHex) == .orderedSame else {
-            throw InstallationError.integrityCheckFailed("下载文件校验失败，可能已损坏或被篡改")
-        }
-    }
-
-    /// 安装前的安全校验：必须是与当前应用同一个签名主体的合法副本。
-    /// 没有这层校验时，任何被替换的 zip 都能直接覆盖已安装的应用。
-    private func verifyAppBundle(_ appURL: URL) throws {
-        // 1. bundle id 必须与当前应用一致
-        guard let bundle = Bundle(url: appURL), let newBundleID = bundle.bundleIdentifier else {
-            throw InstallationError.invalidAppBundle("应用程序包无效或损坏")
-        }
-        guard let expectedBundleID = Bundle.main.bundleIdentifier, newBundleID == expectedBundleID else {
-            throw InstallationError.invalidAppBundle("应用程序标识不匹配，已中止安装")
-        }
-
-        // 2. 代码签名必须有效
-        let codesign = Process()
-        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        codesign.arguments = ["--verify", "--deep", "--strict", appURL.path]
-        let errPipe = Pipe()
-        codesign.standardOutput = Pipe()
-        codesign.standardError = errPipe
-        try codesign.run()
-        codesign.waitUntilExit()
-        guard codesign.terminationStatus == 0 else {
-            let detail = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw InstallationError.integrityCheckFailed("更新包签名校验失败：\(detail)")
-        }
-
-        // 3. 签名 Team ID 必须与当前应用一致。任何一边读不到都按失败处理：
-        // ad-hoc 签名没有 Team ID，不能因为「取不到」就跳过这层校验。
-        guard let currentTeam = teamIdentifier(of: Bundle.main.bundleURL),
-              let newTeam = teamIdentifier(of: appURL) else {
-            throw InstallationError.integrityCheckFailed("无法读取更新包或当前应用的签名主体，已中止安装")
-        }
-        guard currentTeam == newTeam else {
-            throw InstallationError.integrityCheckFailed("更新包签名主体与当前应用不一致，已中止安装")
-        }
-    }
-
-    /// 读取 bundle 的签名 Team ID；未签名或读取失败时返回 nil
-    private func teamIdentifier(of bundleURL: URL) -> String? {
-        var staticCode: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode) == errSecSuccess,
-              let staticCode else { return nil }
-        var info: CFDictionary?
-        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let dict = info as? [String: Any] else { return nil }
-        return dict[kSecCodeInfoTeamIdentifier as String] as? String
     }
 
     func downloadAsset(asset: GitHubRelease.Asset) async throws -> URL {

@@ -213,6 +213,91 @@ check(uniqueName("archive.tar.gz", taken: ["archive.tar.gz"]) == "archive.tar 1.
 check(uniqueName(".gitignore", taken: [".gitignore"]) == ".gitignore 1", "重名: 隐藏文件不补点")
 check(uniqueName("a.txt", taken: ["a 1.txt"]) == "a.txt", "重名: 只判断原名，未占用直接返回")
 
+// MARK: - 更新包安全校验
+
+do {
+    let tmp = FileManager.default.temporaryDirectory
+        .appendingPathComponent("iclick-sha-\(UUID().uuidString).bin")
+    try Data("abc".utf8).write(to: tmp)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    // "abc" 的标准 SHA-256，与 shasum -a 256 一致
+    let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    check((try? UpdateVerifier.sha256Hex(ofFileAt: tmp)) == expected, "更新校验: SHA-256 计算正确")
+
+    var accepted = true
+    do { try UpdateVerifier.verifySHA256(fileURL: tmp, expectedHex: expected.uppercased()) }
+    catch { accepted = false }
+    check(accepted, "更新校验: SHA-256 匹配放行（大小写不敏感）")
+
+    var rejected = false
+    do { try UpdateVerifier.verifySHA256(fileURL: tmp, expectedHex: String(repeating: "0", count: 64)) }
+    catch { rejected = true }
+    check(rejected, "更新校验: SHA-256 不匹配拒绝")
+} catch {
+    check(false, "更新校验: 准备临时文件失败（\(error)）")
+}
+
+// 任何一个 bundle id 不同的应用都必须被拦住 —— 这是「换包」攻击的最小防线。
+// CI runner 上没有安装本应用，因此用系统自带应用做样本（不同 macOS 版本路径不同，
+// 逐个探测；全都没有才跳过）。
+let foreignAppCandidates = [
+    "/Applications/Safari.app",
+    "/System/Applications/Safari.app",
+    "/System/Applications/Utilities/Terminal.app",
+    "/Applications/Utilities/Terminal.app",
+]
+let foreignApp = foreignAppCandidates
+    .map { URL(fileURLWithPath: $0) }
+    .first { FileManager.default.fileExists(atPath: $0.path) }
+if let foreignApp = foreignApp {
+    var idRejected = false
+    do {
+        try UpdateVerifier.verifyAppBundle(
+            foreignApp,
+            expectedBundleID: "cn.anwen.IClick",
+            expectedTeamID: "33WRMMC62L"
+        )
+    } catch { idRejected = true }
+    check(idRejected, "更新校验: bundle id 不一致拒绝")
+
+    var emptyRejected = false
+    do {
+        try UpdateVerifier.verifyAppBundle(foreignApp, expectedBundleID: "", expectedTeamID: "33WRMMC62L")
+    } catch { emptyRejected = true }
+    check(emptyRejected, "更新校验: 读不到当前应用标识时拒绝")
+} else {
+    print("SKIP  更新校验: 找不到系统应用样本，跳过 bundle id 断言")
+}
+
+// 本地安装副本的正向断言：签名有效、Team ID 一致时放行；Team ID 不一致必须拒绝。
+// CI runner 上没有安装本应用，这里跳过（不记为失败）。
+let installedApp = URL(fileURLWithPath: "/Applications/Iclick.app")
+if FileManager.default.fileExists(atPath: installedApp.path) {
+    do {
+        try UpdateVerifier.verifyAppBundle(
+            installedApp,
+            expectedBundleID: "cn.anwen.IClick",
+            expectedTeamID: "33WRMMC62L"
+        )
+        check(true, "更新校验: 合法更新包通过")
+    } catch {
+        check(false, "更新校验: 合法更新包通过（抛错: \(error.localizedDescription)）")
+    }
+
+    var teamRejected = false
+    do {
+        try UpdateVerifier.verifyAppBundle(
+            installedApp,
+            expectedBundleID: "cn.anwen.IClick",
+            expectedTeamID: "XXXXXXXXXX"
+        )
+    } catch { teamRejected = true }
+    check(teamRejected, "更新校验: 签名主体不一致拒绝")
+} else {
+    print("SKIP  更新校验: /Applications/Iclick.app 不存在，跳过签名断言")
+}
+
 // MARK: - 更新包资产选择
 
 check(UpdateAssetSelector.pickIndex(from: ["a.dmg", "b.app.zip"]) == 1, "更新包: 优先 .app.zip")

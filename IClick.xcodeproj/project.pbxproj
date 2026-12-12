@@ -34,6 +34,7 @@
 		5C68BFE62C67707D0011C096 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5C119D0C2BBE9B9B00B2D7C4 /* Assets.xcassets */; };
 		A10C00042E9C000100000004 /* LocalIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C00012E9C000100000001 /* LocalIPC.swift */; };
 		5CA7D0C12E9B100100AABB08 /* UpdateAsset.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CA7D0C12E9B100100AABB07 /* UpdateAsset.swift */; };
+		A10D00022EA0000100000002 /* UpdateVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10D00012EA0000100000001 /* UpdateVerifier.swift */; };
 		A10C00052E9C000100000005 /* DiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C00022E9C000100000002 /* DiagnosticLog.swift */; };
 		A10C00062E9C000100000006 /* MessageDeduplicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C00032E9C000100000003 /* MessageDeduplicator.swift */; };
 		A10C00072E9C000100000007 /* LocalIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C00012E9C000100000001 /* LocalIPC.swift */; };
@@ -143,6 +144,7 @@
 		5CFA85732D1477AD0063A6A1 /* LaunchAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLogin.swift; sourceTree = "<group>"; };
 		A10C00012E9C000100000001 /* LocalIPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalIPC.swift; sourceTree = "<group>"; };
 		5CA7D0C12E9B100100AABB07 /* UpdateAsset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateAsset.swift; sourceTree = "<group>"; };
+		A10D00012EA0000100000001 /* UpdateVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateVerifier.swift; sourceTree = "<group>"; };
 		A10C00022E9C000100000002 /* DiagnosticLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLog.swift; sourceTree = "<group>"; };
 		A10C00032E9C000100000003 /* MessageDeduplicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDeduplicator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -223,6 +225,7 @@
 				5CFA85732D1477AD0063A6A1 /* LaunchAtLogin.swift */,
 				5C68BFE02C6651B80011C096 /* Extension+.swift */,
 				5CA7D0C12E9B100100AABB07 /* UpdateAsset.swift */,
+				A10D00012EA0000100000001 /* UpdateVerifier.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -431,6 +434,7 @@
 				5C68BFE12C6651B80011C096 /* Extension+.swift in Sources */,
 				A10C00042E9C000100000004 /* LocalIPC.swift in Sources */,
 				5CA7D0C12E9B100100AABB08 /* UpdateAsset.swift in Sources */,
+				A10D00022EA0000100000002 /* UpdateVerifier.swift in Sources */,
 				A10C00052E9C000100000005 /* DiagnosticLog.swift in Sources */,
 				A10C00062E9C000100000006 /* MessageDeduplicator.swift in Sources */,
 				5C119D072BBE9B9900B2D7C4 /* IClickApp.swift in Sources */,

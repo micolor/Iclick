@@ -103,7 +103,7 @@ IClick/
 │   ├── LocalIPC.swift / Messager.swift / MessageDeduplicator.swift
 │   └── Constants.swift / Utils.swift / AppLogger.swift / DiagnosticLog.swift
 ├── Services/               # 仅主应用：Updater / UpdaterView / LaunchAtLogin /
-│                           #   Extension+ / UpdateAsset
+│                           #   Extension+ / UpdateAsset / UpdateVerifier
 ├── Model/                  # 两个 target：RCBase.swift（唯一模型文件）
 ├── Settings/               # 仅主应用：设置界面
 ├── Resources/              # 新建文件模板（docx / pptx / xlsx）

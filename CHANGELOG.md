@@ -41,6 +41,9 @@
   菜单才会出现）。
 - 冒烟测试新增文件类型图标解析与更新包资产选择的断言（资产挑选逻辑抽到
   `Shared/UpdateAsset.swift`，不依赖 SwiftUI）。
+- 更新包安全校验（SHA-256、bundle id、代码签名、Team ID）从 `UpdateManager` 的私有
+  方法抽成 `Services/UpdateVerifier.swift`，smoke test 直接覆盖两类关键拒绝路径：
+  bundle id 不一致、签名主体不一致；另断言合法安装副本能通过。行为不变。
 - 扩展的动作投递不再占用 Finder 主线程：阻塞式 socket 往返（最长 1 秒/次）移到
   后台队列，重试调度仍在主线程；存活判断改为按 bundle id 直接查询 `NSRunningApplication`。
 - 主应用保存配置从「每个段一次读-改-写」（5 段 ≈ 10 次文件写）合并为一次原子写。
