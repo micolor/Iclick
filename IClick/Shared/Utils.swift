@@ -62,6 +62,35 @@ public class Utils {
         return source.hasPrefix(destPrefix) || destination.hasPrefix(sourcePrefix)
     }
 
+    /// 为复制/移动生成不冲突的目标文件名（纯逻辑，便于回归测试）。
+    ///
+    /// - `a.txt` 冲突 → `a 1.txt`
+    /// - 无扩展名 `README` → `README 1`（不能产生 `README 1.`）
+    /// - 多级扩展名 `a.tar.gz` → `a.tar 1.gz`（序号插在最后一个扩展名前）
+    /// - 隐藏文件 `.gitignore` 按无扩展名处理 → `.gitignore 1`
+    ///
+    /// - Parameters:
+    ///   - fileName: 原始文件名（含扩展名）
+    ///   - isTaken: 判断目标目录中该名字是否已被占用
+    /// - Returns: 未占用时返回原名，否则返回第一个可用的 `base N.ext`
+    public static func uniqueFileName(for fileName: String, isTaken: (String) -> Bool) -> String {
+        guard isTaken(fileName) else { return fileName }
+        let ext = (fileName as NSString).pathExtension
+        let base: String
+        if !ext.isEmpty && fileName.hasSuffix("." + ext) {
+            base = String(fileName.dropLast(ext.count + 1))
+        } else {
+            base = fileName
+        }
+        let suffix = ext.isEmpty ? "" : ".\(ext)"
+        var counter = 1
+        while true {
+            let candidate = "\(base) \(counter)\(suffix)"
+            if !isTaken(candidate) { return candidate }
+            counter += 1
+        }
+    }
+
     /// 以无 Dock 图标（.accessory）身份运行时，NSOpenPanel.runModal() 可能不会
     /// 顶到前面：面板躲在别的窗口后面，用户看到的是「点了按钮没反应」，而且模态
     /// 循环已经占住了应用。这里临时切到 .regular 并激活，关闭后恢复原来的策略。

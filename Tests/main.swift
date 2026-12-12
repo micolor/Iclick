@@ -198,6 +198,21 @@ if NSImage(named: "icon-file-md") != nil {
 check(NewFile.iconSource(for: fileType(ext: ".txt", icon: "star.fill")) == .symbol("star.fill"),
       "图标来源: 自定义 SF Symbol")
 
+// MARK: - 复制/移动同名冲突命名
+
+func uniqueName(_ name: String, taken: Set<String>) -> String {
+    Utils.uniqueFileName(for: name) { taken.contains($0) }
+}
+
+check(uniqueName("a.txt", taken: []) == "a.txt", "重名: 未冲突保留原名")
+check(uniqueName("a.txt", taken: ["a.txt"]) == "a 1.txt", "重名: 普通扩展名加序号")
+check(uniqueName("a.txt", taken: ["a.txt", "a 1.txt"]) == "a 2.txt", "重名: 连续冲突递增")
+check(uniqueName("README", taken: ["README"]) == "README 1", "重名: 无扩展名不补点")
+check(uniqueName("archive.tar.gz", taken: ["archive.tar.gz"]) == "archive.tar 1.gz",
+      "重名: 多级扩展名序号在最后扩展名前")
+check(uniqueName(".gitignore", taken: [".gitignore"]) == ".gitignore 1", "重名: 隐藏文件不补点")
+check(uniqueName("a.txt", taken: ["a 1.txt"]) == "a.txt", "重名: 只判断原名，未占用直接返回")
+
 // MARK: - 更新包资产选择
 
 check(UpdateAssetSelector.pickIndex(from: ["a.dmg", "b.app.zip"]) == 1, "更新包: 优先 .app.zip")

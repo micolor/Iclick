@@ -126,20 +126,12 @@ extension AppDelegate {
         for filePath in files {
             let sourceURL = URL(fileURLWithPath: filePath)
             let fileName = sourceURL.lastPathComponent
-            let ext = sourceURL.pathExtension
-            // ext / nameWithoutExt 是循环不变量，移出冲突循环只算一次。
-            let nameWithoutExt = (!ext.isEmpty && fileName.hasSuffix("." + ext))
-                ? String(fileName.dropLast(ext.count + 1))
-                : fileName
-
-            var finalURL = destBaseURL.appendingPathComponent(fileName)
-            var counter = 1
-            while fm.fileExists(atPath: finalURL.path) {
-                // 无扩展名时不能再补那个「.」，否则 "Photos" 会变成 "Photos 1."。
-                let suffix = ext.isEmpty ? "" : ".\(ext)"
-                finalURL = destBaseURL.appendingPathComponent("\(nameWithoutExt) \(counter)\(suffix)")
-                counter += 1
+            // 冲突命名是纯逻辑，集中在 Utils 里并由 smoke test 覆盖：
+            // 无扩展名、多级扩展名、隐藏文件这些边界不再靠手工验证。
+            let finalName = Utils.uniqueFileName(for: fileName) { candidate in
+                fm.fileExists(atPath: destBaseURL.appendingPathComponent(candidate).path)
             }
+            let finalURL = destBaseURL.appendingPathComponent(finalName)
 
             do {
                 switch operation {

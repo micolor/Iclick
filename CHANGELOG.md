@@ -95,6 +95,8 @@
 - `CLAUDE.md` 目录结构与文档引用同步到新布局，并删掉指向不存在文件（`QWEN.md`、
   `MenuItemClickable.swift`）的引用。
 
+- 复制/移动的同名冲突命名抽成 `Utils.uniqueFileName(for:isTaken:)` 纯函数，smoke test
+  覆盖普通扩展名、无扩展名、多级扩展名、隐藏文件与连续序号；`transfer` 行为不变。
 - 配置变更的应用逻辑抽成纯函数 `SharedSettings.applying` / `removalValues(forKeys:)`；
   冒烟测试新增断言：覆盖/新增键、`nil` 删除标记、版本号只 +1、不递增时不变、
   没有版本键时从 1 开始、批量删除保留其它键。
