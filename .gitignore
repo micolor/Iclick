@@ -61,3 +61,5 @@ DerivedData/
 
 # Claude Code settings
 .claude/
+# macOS
+.DS_Store

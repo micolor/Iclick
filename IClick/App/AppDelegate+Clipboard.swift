@@ -174,14 +174,18 @@ extension AppDelegate {
         // AppDelegate，与内层的 weak 不一致（Swift 6 会给出 ImplicitStrongCapture 警告）。
         // 后台工作本身只依赖值类型，用显式类型名调用静态方法。
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = AppDelegate.performPaste(files: files, destBaseURL: destBaseURL, isCut: isCut)
+            let outcome = AppDelegate.transfer(
+                files: files,
+                to: destBaseURL,
+                operation: isCut ? .move : .copy
+            )
 
             // 清理 IClick 自定义剪切存储（在后台完成，主线程忙时也不会残留）。
             // 只保留移动失败的项：成功的源文件已经不在原位，留在列表里下次粘贴
             // 只会再报一次失败；失败项留着则可以直接再粘贴重试。
             // 剪贴板没有变化，之前记录的 changeCount 仍然有效。
             if isCut {
-                let failedSet = Set(result.failedPaths)
+                let failedSet = Set(outcome.failedPaths)
                 let remaining = files.filter { failedSet.contains($0) }
                 if remaining.isEmpty {
                     SharedSettings.removeObjects(forKeys: [CutKey.files, CutKey.changeCount])
@@ -192,67 +196,13 @@ extension AppDelegate {
 
             DispatchQueue.main.async {
                 self?.isProcessingPaste = false
-                self?.deliverPasteNotification(success: result.success, failed: result.failed, isCut: isCut)
-            }
-        }
-    }
-
-    /// 后台执行复制/移动。只依赖传入值，不读写任何 MainActor 状态。
-    nonisolated private static func performPaste(
-        files: [String],
-        destBaseURL: URL,
-        isCut: Bool
-    ) -> (success: Int, failed: Int, failedPaths: [String]) {
-        let fm = FileManager.default
-        // AppDelegate 的 @AppLog 实例属性是 MainActor 隔离的，后台用同 subsystem/
-        // category 的局部 Logger，日志归属不变。
-        let log = Logger(subsystem: subsystem, category: "AppDelegate")
-        var successCount = 0
-        var failCount = 0
-        var failedPaths: [String] = []
-
-        for filePath in files {
-            let sourceURL = URL(fileURLWithPath: filePath)
-            let fileName = sourceURL.lastPathComponent
-            let destItemURL = destBaseURL.appendingPathComponent(fileName)
-
-            // 文件名冲突时添加序号。
-            // ext / nameWithoutExt 是循环不变量，移出循环只算一次。
-            let ext = sourceURL.pathExtension
-            let nameWithoutExt = (!ext.isEmpty && fileName.hasSuffix("." + ext))
-                ? String(fileName.dropLast(ext.count + 1))
-                : fileName
-            var finalURL = destItemURL
-            var counter = 1
-            while fm.fileExists(atPath: finalURL.path) {
-                // 无扩展名时不能再补那个「.」，否则 "Photos" 会变成 "Photos 1."（尾随点号）。
-                // createFile 里的写法（"\(baseName)\(counter)\(safeExt)"）就没有这个点。
-                let suffix = ext.isEmpty ? "" : ".\(ext)"
-                finalURL = destBaseURL.appendingPathComponent("\(nameWithoutExt) \(counter)\(suffix)")
-                counter += 1
-            }
-
-            do {
-                if isCut {
-                    try fm.moveItem(at: sourceURL, to: finalURL)
-                    log.info("移动成功: \(filePath) → \(finalURL.path)")
-                } else {
-                    try fm.copyItem(at: sourceURL, to: finalURL)
-                    log.info("复制成功: \(filePath) → \(finalURL.path)")
-                }
-                successCount += 1
-            } catch {
-                failCount += 1
-                failedPaths.append(filePath)
-                log.error("\(isCut ? "移动" : "复制")失败: \(filePath) -> \(error.localizedDescription)")
-                DiagnosticLog.shared.write(
-                    "paste failed op=\(isCut ? "move" : "copy") path=\(filePath) "
-                    + "dest=\(finalURL.path) err=\((error as NSError).code) \(error.localizedDescription)"
+                self?.deliverPasteNotification(
+                    success: outcome.success,
+                    failed: outcome.failedPaths.count,
+                    isCut: isCut
                 )
             }
         }
-
-        return (successCount, failCount, failedPaths)
     }
 
     @MainActor

@@ -46,6 +46,22 @@ public class Utils {
         return limitedComponents.joined(separator: "/")
     }
 
+    /// 「移动到常用目录」前的安全检查：返回 true 表示这次移动应跳过。
+    ///
+    /// 覆盖三种无效/危险情况：
+    /// 1. 源就是目标本身；
+    /// 2. 源已经位于目标目录内部（包括父目录等于目标目录）；
+    /// 3. 目标位于源目录内部 —— 把文件夹移进自己的子目录。
+    /// 路径先 standardized，避免 `/a/../a` 这类写法绕过判断。
+    public static func shouldSkipMove(sourcePath: String, destinationPath: String) -> Bool {
+        let source = URL(fileURLWithPath: sourcePath).standardizedFileURL.path
+        let destination = URL(fileURLWithPath: destinationPath).standardizedFileURL.path
+        if source == destination { return true }
+        let sourcePrefix = source.hasSuffix("/") ? source : source + "/"
+        let destPrefix = destination.hasSuffix("/") ? destination : destination + "/"
+        return source.hasPrefix(destPrefix) || destination.hasPrefix(sourcePrefix)
+    }
+
     /// 以无 Dock 图标（.accessory）身份运行时，NSOpenPanel.runModal() 可能不会
     /// 顶到前面：面板躲在别的窗口后面，用户看到的是「点了按钮没反应」，而且模态
     /// 循环已经占住了应用。这里临时切到 .regular 并激活，关闭后恢复原来的策略。

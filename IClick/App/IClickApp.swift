@@ -76,6 +76,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// 粘贴（复制/移动）在后台队列执行：同一时间只允许一个，避免连点把同一个
     /// 剪切缓冲区移动两次、或两个操作互相看到对方写了一半的文件。
     var isProcessingPaste = false
+    /// 「移动到常用目录」同样在后台执行，且同一时间只允许一个。
+    var isProcessingMove = false
     /// 可靠投递去重：扩展在没收到 ack 时会重发同一条动作消息。
     private var processedMessages = MessageDeduplicator()
     /// 扩展 → 主应用的认证 IPC 服务。
@@ -219,6 +221,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             createFile(rid: payload.rid, target: payload.target)
         case "common-dirs":
             openCommonDirs(target: payload.target)
+        case "move-to":
+            guard payload.rid.hasPrefix("move-to:") else {
+                logger.warning("ipc move-to 缺少目标路径: \(payload.rid)")
+                return
+            }
+            let destination = String(payload.rid.dropFirst("move-to:".count))
+            moveSelectedItems(payload.target, to: destination)
         case "authorize-dir":
             authorizeDir(target: payload.target)
         case "ping":

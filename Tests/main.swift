@@ -2,7 +2,7 @@
 //  main.swift
 //  IClick smoke tests
 //
-//  只测不依赖界面的纯逻辑：消息解码、路径保护、模型编解码。
+//  只测不依赖界面的纯逻辑：消息解码、配置写入语义、路径保护、模型编解码。
 //  用 scripts/smoke-test.sh 编译运行；CI 里也会跑。
 //
 
@@ -72,6 +72,42 @@ do {
     check(dedupe.accept("a"), "去重: 被淘汰的 a 可以再次接受")
 }
 
+// MARK: - 配置写入语义
+
+do {
+    let base: [String: Any] = ["keep": "v1", "removeMe": 1, Key.configVersion: 3]
+    let result = SharedSettings.applying(
+        ["keep": "v2", "removeMe": nil, "new": 42],
+        to: base,
+        bumpVersion: true
+    )
+    check(result.dictionary["keep"] as? String == "v2", "配置写入: 覆盖已有键")
+    check(result.dictionary["new"] as? Int == 42, "配置写入: 新增键")
+    check(result.dictionary["removeMe"] == nil, "配置写入: nil 值删除键")
+    check(result.dictionary[Key.configVersion] as? Int == 4, "配置写入: 版本号只 +1")
+    check(result.version == 4, "配置写入: 返回递增后的版本号")
+}
+
+do {
+    let base: [String: Any] = [Key.configVersion: 7, "keep": true]
+    let result = SharedSettings.applying(["keep": false], to: base, bumpVersion: false)
+    check(result.dictionary[Key.configVersion] as? Int == 7, "配置写入: 不递增时版本号不变")
+    check(result.version == nil, "配置写入: 不递增时返回 nil")
+}
+
+do {
+    let result = SharedSettings.applying([:], to: [:], bumpVersion: true)
+    check(result.dictionary[Key.configVersion] as? Int == 1, "配置写入: 没有版本键时从 1 开始")
+}
+
+do {
+    let removal = SharedSettings.removalValues(forKeys: ["x", "y"])
+    check(removal.count == 2, "配置删除: 为每个键生成删除标记")
+    let result = SharedSettings.applying(removal, to: ["x": 1, "y": 2, "z": 3], bumpVersion: false)
+    check(result.dictionary["x"] == nil && result.dictionary["y"] == nil, "配置删除: 批量删除指定键")
+    check(result.dictionary["z"] as? Int == 3, "配置删除: 保留其它键")
+}
+
 // MARK: - 受保护目录判断
 
 check(Utils.isProtectedFolder("/System"), "受保护: /System")
@@ -84,6 +120,16 @@ check(Utils.isProtectedFolder("~/"), "受保护: 字面家目录")
 check(Utils.isProtectedFolder(""), "空路径按危险处理")
 check(!Utils.isProtectedFolder("/tmp"), "不受保护: /tmp")
 check(!Utils.isProtectedFolder(Utils.getRealHomeDir() + "/Documents"), "不受保护: ~/Documents")
+
+// MARK: - 移动到常用目录的路径判断
+
+check(Utils.shouldSkipMove(sourcePath: "/tmp/a", destinationPath: "/tmp/a"), "移动: 相同路径跳过")
+check(Utils.shouldSkipMove(sourcePath: "/tmp/a/file.txt", destinationPath: "/tmp/a"), "移动: 已在目标目录内跳过")
+check(Utils.shouldSkipMove(sourcePath: "/tmp/a/../a/file.txt", destinationPath: "/tmp/a"), "移动: 规范化后仍在目标目录内跳过")
+check(Utils.shouldSkipMove(sourcePath: "/tmp/a", destinationPath: "/tmp/a/sub"), "移动: 目标在源目录内跳过")
+check(Utils.shouldSkipMove(sourcePath: "/tmp/a", destinationPath: "/tmp/a/../a/sub"), "移动: 规范化后目标在源目录内跳过")
+check(!Utils.shouldSkipMove(sourcePath: "/tmp/a/file.txt", destinationPath: "/tmp/b"), "移动: 不同目录允许")
+check(!Utils.shouldSkipMove(sourcePath: "/tmp/a/sub/file.txt", destinationPath: "/tmp/a/other"), "移动: 同级子目录之间允许")
 
 check(Utils.isSystemFolder("/Applications"), "系统目录: /Applications")
 check(Utils.isSystemFolder("/Library"), "系统目录: /Library")

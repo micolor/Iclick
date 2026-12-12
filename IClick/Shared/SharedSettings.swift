@@ -271,7 +271,24 @@ final class SharedSettings: @unchecked Sendable {
         guard !values.isEmpty || bumpVersion else { return }
         lock.lock()
         defer { lock.unlock() }
-        var dict = loadLocked()
+        let applied = Self.applying(values, to: loadLocked(), bumpVersion: bumpVersion)
+        if let version = applied.version {
+            DiagnosticLog.shared.write("config version bumped to \(version)")
+        }
+        saveLocked(applied.dictionary)
+    }
+
+    /// 纯函数：把一次变更应用到配置字典。
+    ///
+    /// - `values` 中的 nil 表示删除该键（用 `updateValue(nil, ...)` 构造，不能直接下标赋 nil）；
+    /// - `bumpVersion` 为 true 时把 `ICLICK_CONFIG_VERSION` 加一，并返回新版本；
+    ///   文件读写不在这里，便于 smoke test 在没有 I/O 的情况下验证语义。
+    static func applying(
+        _ values: [String: Any?],
+        to dictionary: [String: Any],
+        bumpVersion: Bool
+    ) -> (dictionary: [String: Any], version: Int?) {
+        var dict = dictionary
         for (key, value) in values {
             if let value {
                 dict[key] = value
@@ -279,26 +296,29 @@ final class SharedSettings: @unchecked Sendable {
                 dict.removeValue(forKey: key)
             }
         }
-        if bumpVersion {
-            let next = (dict[Key.configVersion] as? Int ?? 0) + 1
-            dict[Key.configVersion] = next
-            DiagnosticLog.shared.write("config version bumped to \(next)")
-        }
-        saveLocked(dict)
+        guard bumpVersion else { return (dict, nil) }
+        let next = (dict[Key.configVersion] as? Int ?? 0) + 1
+        dict[Key.configVersion] = next
+        return (dict, next)
     }
 
-    /// 一次原子写删除多个键。
+    /// 为一批键生成「待删除」标记。
     ///
     /// 不能直接写 `values[key] = nil`：`[String: Any?]` 的下标赋值传 nil 是「删掉
     /// 这个条目」，而不是「记录一个待删除的键」。这里用 `updateValue(nil, ...)`
     /// 明确表达后者。
-    static func removeObjects(forKeys keys: [String]) {
-        guard !keys.isEmpty else { return }
+    static func removalValues(forKeys keys: [String]) -> [String: Any?] {
         var values: [String: Any?] = [:]
         for key in keys {
             values.updateValue(nil, forKey: key)
         }
-        setMany(values)
+        return values
+    }
+
+    /// 一次原子写删除多个键。
+    static func removeObjects(forKeys keys: [String]) {
+        guard !keys.isEmpty else { return }
+        setMany(removalValues(forKeys: keys))
     }
 
     static func data(forKey key: String) -> Data? {

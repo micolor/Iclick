@@ -1,239 +1,249 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+本文件是 Claude Code 在本仓库工作的唯一规范：命令、架构不变量、改动流程与验证方式以此为准。
+更细的故障模型见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
-## Project Overview
+## 项目速览
 
-IClick is a macOS desktop application that extends Finder's context menu with custom functionality. It's a menu bar application that adds various right-click actions to macOS Finder, built with Swift 6.2+ and SwiftUI.
+- macOS 15+ 菜单栏应用 + FinderSync 扩展。界面用 SwiftUI；AppKit 只用于平台必须的场景
+  （Finder 菜单 `NSMenu`、弹窗 `NSAlert`、`NSOpenPanel`、`NSWorkspace`、剪贴板、状态栏）。
+- 两个 target：`Iclick`（`cn.anwen.IClick`，非沙盒，常驻）与 `FinderSyncExt`
+  （`cn.anwen.IClick.FinderSyncExt`，沙盒）。Team ID `33WRMMC62L`，App Group
+  `group.33WRMMC62L.cn.anwen.IClick`。
+- Swift 6 语言模式（`SWIFT_VERSION = 6.0`），部署目标 macOS 15.0。工程是显式 `PBXGroup`
+  （`objectVersion = 90`），**不是**文件夹同步组：新增/移动文件要同步改 `project.pbxproj`。
+- 没有 SwiftData、没有 XCTest target。纯逻辑回归用 `scripts/smoke-test.sh`。
+- 没有推送/通知通道：扩展与主应用通过 App Group 内的 Unix socket + 配置快照协作。
 
-**Key Technologies:**
-- Swift 6.2+ (required)
-- SwiftUI (all UI components)
-- AppKit (system integration only, no UI)
-- plist-backed `SharedSettings` (persistence — see `IClick/Shared/SharedSettings.swift`)
-- FinderSync framework (Finder extension)
-- App Group Unix domain socket IPC (extension → app actions, with peer signature checks)
-- App Group config snapshot (app → extension configuration)
-- Xcode 16+ (required for development)
+## 常用命令
 
-## Architecture
-
-IClick follows a dual-process architecture:
-
-### 1. Main Application (`IClick/`)
-- SwiftUI-based menu bar application
-- Manages global settings and state via `AppState.swift`
-- Provides settings interface (Settings window)
-- Handles file operations triggered from context menu
-- Entry point: [IClickApp.swift](IClick/App/IClickApp.swift)
-
-### 2. FinderSync Extension (`FinderSyncExt/`)
-- Runs as a separate process, injected into Finder
-- Injects custom context menu items into Finder
-- Sends actions to the main app via `LocalIPC` (Unix socket + peer signature validation)
-- Reads configuration from the App Group snapshot; watches `configVersion` per menu build
-- Entry point: [FinderSyncExt.swift](FinderSyncExt/FinderSyncExt.swift)
-
-### 3. Communication Layer
-- **Extension → App**: `LocalIPCServer` / `LocalIPCClient`
-  ([LocalIPC.swift](IClick/Shared/LocalIPC.swift)); the app accepts only a peer whose
-  signing identifier is `cn.anwen.IClick.FinderSyncExt` and Team ID is `33WRMMC62L`.
-- **App → Extension**: no notification channel. The app writes
-  `SharedSettings-snapshot.plist` in the App Group container and increments
-  `ICLICK_CONFIG_VERSION`; the extension reloads when it sees a newer version.
-- `MessagePayload` (in [Messager.swift](IClick/Shared/Messager.swift)) is the shared
-  Codable message shape for IPC.
-- Historical protocol notes: [specs/001-macos-app-macos/contracts/app-extension-communication.md](specs/001-macos-app-macos/contracts/app-extension-communication.md)
-  (superseded by LocalIPC + snapshot).
-
-### 4. State Management
-- **AppState**: Centralized `ObservableObject` managing all app state
-  - Apps: External applications that can open files
-  - Dirs: Permissive directories (no security bookmarks — the app is non-sandboxed)
-  - Actions: Custom context menu actions
-  - NewFiles: File templates for creation
-  - CommonDirs: Quick access folders
-- Persistence: a single plist at `~/Library/Application Support/IClick/SharedSettings.plist`,
-  read/written through `SharedSettings`. There is no App Group and no SwiftData layer.
-- Location: [AppState.swift](IClick/Shared/AppState.swift). It lives in `Shared/` because the
-  extension compiles it too (read-only config snapshot); `App/` is main-app-only.
-
-### 5. Data Models
-All models live in [IClick/Model/RCBase.swift](IClick/Model/RCBase.swift): the `RCBase` protocol
-plus `OpenWithApp`, `PermissiveDir`, `NewFile`, `CommonDir`, `RCAction`. There is no SwiftData
-layer — it was removed because nothing queried it and container creation failure was a
-`fatalError` on the launch path.
-
-## Build and Development Commands
-
-### Building
 ```bash
-# Build the project
-xcodebuild -project IClick.xcodeproj -scheme IClick -destination 'platform=macOS'
+# 构建（本机签名）
+xcodebuild -project IClick.xcodeproj -scheme IClick -destination 'platform=macOS' build
 
-# Build for release
-xcodebuild -project IClick.xcodeproj -scheme IClick -configuration Release
-```
+# 无签名构建（与 CI 一致）
+xcodebuild -project IClick.xcodeproj -scheme IClick \
+  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
 
-### Running
-- Open `IClick.xcodeproj` in Xcode 16+
-- Select the IClick scheme
-- Press Cmd+R to build and run
-- The FinderSync extension will be automatically registered
-
-### Testing
-```bash
-# Pure-logic regression tests (no Xcode project needed; also runs in CI)
+# 纯逻辑回归测试（不需要跑 App；CI 也跑这一份）
 ./scripts/smoke-test.sh
 
-# Full build
-xcodebuild -project IClick.xcodeproj -scheme IClick -destination 'platform=macOS'
+# 无 Xcode 许可时的手工构建：编译 + 签名 + 安装到 /Applications
+./scripts/build-local.sh          # 可选 OPT_LEVEL=-O
+
+# 一键收集诊断日志、配置、扩展注册状态等到桌面
+./scripts/collect-diagnostics.sh
 ```
 
-### Linting
-```bash
-# Run SwiftLint (if configured)
-swiftlint
+CI：`.github/workflows/ci.yml`，在 `push main` 和所有 PR 上跑 `smoke-test.sh` + 无签名构建。
+
+## 架构
+
+```
+Finder.app
+ └─ FinderSyncExt.appex（沙盒）
+      │  只读：App Group 快照（SharedSettings-snapshot.plist）
+      │  动作：Unix socket（ipc.sock）→ 签名校验 → Iclick.app
+      ▼
+Iclick.app（非沙盒、常驻）
+      │  唯一写者
+      ├─ ~/Library/Application Support/IClick/SharedSettings.plist   ← 真源
+      └─ App Group 容器/SharedSettings-snapshot.plist + configVersion ← 给扩展
+
 ```
 
-## Key Development Patterns
+### 配置（App → Extension）
 
-### Adding New Context Menu Actions
+- `SharedSettings`（`IClick/Shared/SharedSettings.swift`）是唯一持久化入口；真源是
+  `~/Library/Application Support/IClick/SharedSettings.plist`。
+- 主应用每次落盘会同步写一份群组容器快照，扩展启动时 `adoptSnapshotIfNeeded()` 读入内存。
+- 扩展是**只读消费者**：`isExtension == true` 时 `set` / `setMany` / `save` 全部 no-op，
+  绝不写这个文件。`synchronize()` 是空实现，不要依赖它。
+- 扩展在每次 `menu(for:)` 前调用 `syncFromSnapshotIfNewer()`：快照里的
+  `ICLICK_CONFIG_VERSION` 更高才重新解析并刷新菜单。
+- **写配置必须带版本号**：用 `SharedSettings.setMany([...], bumpVersion: true)` 或
+  `AppState.save()` / `sync()`。单独的 `set` 不会递增版本，菜单会一直显示旧数据。
+- 配置数据与版本号在同一次原子写里落盘，没有通知通道、也没有防抖任务；不要重新引入
+  DistributedNotificationCenter 或延迟补写。
 
-1. Define/update the action in [RCBase.swift](IClick/Model/RCBase.swift) (`RCAction`)
-2. Add to `RCAction.all` static property
-3. Handle action in [IClickApp.swift](IClick/App/IClickApp.swift) in `actionHandler()` method
-4. Extension receives action via menu callback and sends message to main app
+### IPC（Extension → App）
 
-### Adding New File Templates
+- 通道：App Group 容器里的 `ipc.sock`（`LocalIPC`），帧格式为 4 字节大端长度 + JSON。
+- 主应用只接受签名主体为 `cn.anwen.IClick.FinderSyncExt` / Team `33WRMMC62L` 的对端；
+  用 `LOCAL_PEERPID` + `SecCodeCopyGuestWithAttributes` 校验，**不信任消息里的自述**。
+- 动作字符串：`open`、`actioning`、`Create File`、`common-dirs`、`move-to`、
+  `authorize-dir`、`ping`；`ack` 只用于确认收到。
+  `move-to` 的目标路径编码在 `rid` 的 `move-to:` 前缀里，源路径在 `target`。
+- 消息带 `messageID`：主应用先回 ack，再用 `MessageDeduplicator` 去重。删除/移动等
+  非幂等动作因此不会被重发执行两次。
+- 主应用不在运行时，扩展用 `NSWorkspace` 拉起应用（参数 `--launched-by-extension`），
+  并重试投递；存活判断是本地 `NSRunningApplication` 查询，没有心跳。
 
-1. Add to `NewFile` in [RCBase.swift](IClick/Model/RCBase.swift)
-2. Add template file to [Assets.xcassets](IClick/Assets.xcassets/)
-3. Handle creation in [IClickApp.swift](IClick/App/IClickApp.swift) in `createFile()` method
+### 生命周期与入口
 
-### Inter-Process Communication
+- 默认 `.accessory`（无 Dock 图标），菜单栏图标和 Dock 图标都可在设置里关闭。
+- 设置窗口 `.defaultLaunchBehavior(.suppressed)`：扩展/登录项拉起时不弹窗；用户双击应用、
+  点 Dock 图标或 Cmd+, 时必须能打开（`applicationShouldHandleReopen` 路径不能破坏）。
+- 主应用必须常驻：`disableAutomaticTermination` + `applicationShouldTerminateAfterLastWindowClosed == false`。
+  主应用退出会让扩展每次右键都冷启动它。
+- 登录项按注册时的 bundle 路径记录；只在 `/Applications` 副本上自动重指到当前路径。
 
-When adding new message types:
-1. Define `MessagePayload` structure in [Messager.swift](IClick/Shared/Messager.swift)
-2. Register message handler in appropriate init method
-3. Update the IPC section of [ARCHITECTURE.md](ARCHITECTURE.md) and add a smoke test for the
-   new payload shape
-
-### File Access
-
-The main app is **not sandboxed**, so it touches the filesystem directly — there are no
-security-scoped bookmarks (`bookmarkData` / `startAccessingSecurityScopedResource`) anywhere
-anymore. The FinderSync extension *is* sandboxed, so it never does file I/O itself; it sends a
-message and lets the main app act.
-
-Destructive operations must stay recoverable:
-- Deleting moves to the Trash (`FileManager.trashItem`), never `removeItem`
-- Check `Utils.isProtectedFolder` before deleting
-- Filenames built from user-editable templates must be sanitized (no `/`, `:`, or `..`)
-
-See `deleteFolderFile()` and `doCreateFile()` in [IClickApp.swift](IClick/App/IClickApp.swift).
-
-## Important Constraints
-
-### IClick Constitution Requirements
-- **MUST use Swift 6.2 syntax** - no older Swift patterns
-- **MUST use SwiftUI for all UI** - no AppKit UI components
-- **AppKit usage limited to system integration only** (e.g., NSWorkspace, NSPasteboard, file operations)
-- **Target macOS 15 Sequoia and above only**
-
-### Extension Development
-- Extension runs in separate process with limited memory
-- Must handle `isHostAppOpen` state - don't block if main app not available
-- Liveness is a local `NSWorkspace.runningApplications` query; there is no heartbeat
-- Configuration comes from the App Group snapshot; bump `configVersion` when it changes
-- **Directory = target boundary.** `IClick/Shared/` and `IClick/Model/` are compiled into
-  *both* targets, so they must not import app-only frameworks (SwiftUI, ServiceManagement,
-  CryptoKit). App-only code belongs in `IClick/Services/` or `IClick/App/`; putting it in
-  `Shared/` silently raises the extension's launch cost.
-- See [FinderSyncExt.swift](FinderSyncExt/FinderSyncExt.swift)
-
-### Logging
-- Use `@AppLog` property wrapper for structured logging
-- Logs use `os.log` framework
-- Category parameter should describe the subsystem
-- Example: `@AppLog(category: "AppState") private var logger`
-
-### Data Persistence
-- Everything goes through `SharedSettings` ([SharedSettings.swift](IClick/Shared/SharedSettings.swift)),
-  a plist at `~/Library/Application Support/IClick/SharedSettings.plist`
-- **Single writer**: only the main app writes. `SharedSettings.set`/`save` are no-ops when
-  `isExtension` is true; the extension reads the App Group snapshot and adopts it into
-  memory on launch (`adoptSnapshotIfNeeded`). Never let the extension write this file.
-- Migrations (`migrateFromLegacyIfNeeded`) must **fill missing keys only, never overwrite**,
-  and must read their sentinel with `object(forKey:)` — `string(forKey:)` returns nil for a `Bool`
-- `AppState.load()` decodes each section independently; a corrupt section must never fall back to
-  defaults *and save*, or it will erase the user's data
-
-## Directory Structure
+## 目录与 target 边界
 
 ```
 IClick/
-├── IClick/                        # Main application target
-│   ├── App/                      # Entry point, AppDelegate, MenuBarView (app only)
-│   ├── Shared/                   # Compiled into BOTH targets — no UI-only frameworks
-│   │   ├── AppState.swift        # Shared state; extension uses it read-only
-│   │   ├── SharedSettings.swift  # plist persistence + App Group snapshot
-│   │   ├── LocalIPC.swift        # Extension → app socket IPC
-│   │   ├── Messager.swift        # MessagePayload
-│   │   └── ...                   # Constants, Utils, logging, dedup
-│   ├── Services/                 # App only: Updater, LaunchAtLogin, Extension+
-│   ├── Model/                    # RCBase.swift (models; no SwiftData)
-│   ├── Settings/                 # Settings views (UI)
-│   ├── Resources/                # New-file templates (docx / pptx / xlsx)
-│   └── Assets.xcassets/          # Images & icons
-├── FinderSyncExt/                # Finder extension target (sandboxed)
-│   └── FinderSyncExt.swift
-├── Tests/main.swift              # Smoke tests, built by scripts/smoke-test.sh
-├── scripts/                      # build-local.sh / smoke-test.sh / collect-diagnostics.sh
-├── specs/                        # Historical spec-kit artifacts (not current docs)
-└── IClick.xcodeproj
+├── App/                    # 仅主应用：入口、AppDelegate 扩展、MenuBarView
+├── Shared/                 # 两个 target 都编译
+│   ├── AppState.swift      # 共享状态；扩展里只读
+│   ├── SharedSettings.swift
+│   ├── LocalIPC.swift / Messager.swift / MessageDeduplicator.swift
+│   └── Constants.swift / Utils.swift / AppLogger.swift / DiagnosticLog.swift
+├── Services/               # 仅主应用：Updater / UpdaterView / LaunchAtLogin /
+│                           #   Extension+ / UpdateAsset
+├── Model/                  # 两个 target：RCBase.swift（唯一模型文件）
+├── Settings/               # 仅主应用：设置界面
+├── Resources/              # 新建文件模板（docx / pptx / xlsx）
+├── Assets.xcassets / Localizable.xcstrings / Info.plist / entitlements
+├── Preview Content/
+FinderSyncExt/
+├── FinderSyncExt.swift     # 扩展唯一源文件
+├── Info.plist / FinderSyncExt.entitlements
+Tests/main.swift            # smoke test 入口（由脚本编译）
+scripts/                    # build-local / smoke-test / collect-diagnostics
+.github/workflows/ci.yml
 ```
 
-The directory layout *is* the target membership: `IClick/App/`, `IClick/Services/`,
-`IClick/Settings/` are app-only; `IClick/Shared/` and `IClick/Model/` are compiled into both
-the app and `FinderSyncExt`. When adding a file, pick the folder by "who compiles it", and
-update the corresponding `Sources` phase in `project.pbxproj` (the project uses explicit
-PBXGroups, not file-system-synchronized groups).
+**目录即 target 边界**：`Shared/` 与 `Model/` 会被编进沙盒扩展，必须保持不 import
+`SwiftUI`、`ServiceManagement`、`CryptoKit` 等仅主应用需要的框架；只给主应用用的代码放
+`Services/`、`App/` 或 `Settings/`。AppKit 在 `Shared/` 里是允许的（`Utils` 依赖它）。
 
-## Common Issues
+新增文件时：
 
-### Extension Not Loading
-- Ensure extension is enabled in System Settings → General → Login Items & Extensions → Finder Extensions
-- Check that `FIFinderSyncController.default().directoryURLs` is `["/"]`
-- Verify the App Group snapshot exists and carries a recent `ICLICK_CONFIG_VERSION`
-- Verify `ipc.sock` exists and the app log shows the peer's bundle/team on connect
+1. 放到正确目录后，在 `IClick.xcodeproj/project.pbxproj` 对应 target 的 `Sources` 阶段加上；
+2. `scripts/build-local.sh` 按目录通配（`App/`、`Shared/`、`Services/`、`Settings/`、`Model/`），
+   新增目录要改脚本；
+3. `scripts/smoke-test.sh` 是**显式文件列表**；把纯逻辑文件加进 smoke test 时同步改脚本。
+   本工程没有使用文件夹同步组（`PBXFileSystemSynchronizedRootGroup`），不要假设放入目录即自动入 target。
 
-### Context Menu Shows Up Twice
-- Two `FinderSyncExt` processes are running. This is a LaunchServices registration problem,
-  usually caused by stale copies of the app (old `build/` output, xcarchive, old DerivedData).
-- `lsregister -dump | grep -i iclick` to see every registered copy, `lsregister -u <path>` the
-  stale ones, then `lsregister -f -R -trusted /Applications/Iclick.app`
-- Kill leftover processes and relaunch Finder afterwards
+## 常见改动
 
-### Config Changes Not Reaching the Extension
-- The extension is a read-only consumer; it only sees what the app wrote into the snapshot
-- A bare `SharedSettings.set` does **not** bump the version. Use
-  `SharedSettings.setMany([...], bumpVersion: true)` (or `AppState.save()` / `sync()`),
-  which merges the data change and the `ICLICK_CONFIG_VERSION` increment into the same
-  atomic write. Otherwise the menu keeps showing stale data.
-- The extension notices the higher version on its next menu build and reloads the snapshot.
-  There is no debounce and no notification channel; writes are already batched per action.
-- `submenu_icon_*` / `submenu_name_*` come from the same snapshot, so they need the bump too
-  (`ActionSettingsTabView.saveSubmenu` batches both keys + the bump in one write).
+### 新增右键操作项
 
-### SwiftUI Views Not Updating
-- Ensure `@MainActor` annotation when updating `@Published` properties
-- Use `@StateObject` instead of `@ObservedObject` for view-owned objects
-- Remember `AppState.shared` is a singleton - use `@StateObject` appropriately
+1. 在 `IClick/Model/RCBase.swift` 定义/修改 `RCAction`，并加入 `RCAction.defaultActions`；
+2. 在 `IClick/App/IClickApp.swift` 的 `actionHandler(rid:target:trigger:)` 加分支；
+3. 扩展不需要为它写菜单代码——菜单来自配置里的 `actions`，扩展只负责发 `actioning`；
+4. 需要选中文件才显示时设 `requireSelection`。
 
-## Documentation References
+### 新增文件模板
 
-- **Architecture & failure model** (authoritative): [ARCHITECTURE.md](ARCHITECTURE.md)
-- **Contributing / invariants**: [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Historical product spec**: [specs/001-macos-app-macos/](specs/001-macos-app-macos/) — the
-  communication contract inside it is superseded by LocalIPC + the config snapshot.
+1. 在 `RCBase.swift` 的 `NewFile` 里加类型（扩展名、默认名、图标来源）；
+2. 把模板放进 `IClick/Resources/`（`template.<ext>`）；
+3. 创建逻辑在 `IClickApp.swift` 的 `doCreateFile(in:rcitem:ext:)`；
+4. 文件名必须清洗 `/`、`:`、`..`，并校验最终路径仍在目标目录内。
+
+### 新增 IPC 消息
+
+1. `MessagePayload`（`Messager.swift`）已手写解码：缺字段只影响该字段，新增字段保持可选；
+2. 扩展侧用 `sendMessageToHost` 发送；主应用侧在 `handleActionPayload` 加分支；
+3. 新动作必须能安全重复投递，或依赖 `messageID` + 去重；
+4. 同步更新本文件与 `ARCHITECTURE.md` 的 IPC 说明。
+
+### 新增配置键 / 配置段
+
+1. 简单标量用 `SharedSettings.setMany([...], bumpVersion: true)`；
+2. 列表/模型段加入 `AppState` 的 `load()` 与 `save()`，并遵守下面的失败保护；
+3. 扩展需要的键必须随快照传递；改完必须递增版本号。
+
+## 硬性约束
+
+### 数据安全
+
+- 删除只能进废纸篓（`FileManager.trashItem`），失败回退 Finder；**禁止 `removeItem`**。
+- 删除/分享前检查 `Utils.isProtectedFolder`；批量隐藏目录内容用更窄的 `Utils.isSystemFolder`
+  （前者包含 `~/Desktop`，后者不包含，别混用）。
+- `AppState.load()` 每段独立解码。解码失败时保留内存原值、记入 `failedKeys`，
+  `save()` 必须跳过该段；**不能用默认值覆盖读不出来的用户数据**。
+- 迁移只补缺失键，绝不覆盖已有值；哨兵用 `object(forKey:)` 读取（`string(forKey:)` 对 Bool
+  返回 nil）。
+- 用户可编辑的模板名/扩展名要清洗，最终路径必须仍在目标目录内。
+
+### 进程与线程
+
+- Finder 扩展内存/CPU 预算紧张，且运行在 Finder 进程上下文里：
+  - `menu(for:)`、`requestBadgeIdentifier`、`beginObservingDirectory` 里不做网络 I/O，
+    也不做逐项/重复的磁盘 I/O（快照读取已按 mtime 缓存，右键只 stat 一次）；
+  - 阻塞式 IPC（socket 往返）必须离开主线程；重试调度仍在主线程；
+  - 文件枚举/批量写入放到后台队列（隐藏、粘贴、删除已如此），主线程只做提示与汇总。
+- `NSAppleScript` 不是线程安全的：只在主线程使用（当前仅删除失败的 Finder 回退）。
+- 扩展 → 主应用动作在 main actor 上处理；`AppDelegate`、`AppState` 是 `@MainActor`。
+- 新增后台工作只传值类型回主线程（参考 `HiddenOutcome`、`TrashOutcome`）。
+
+### 工程规则
+
+- 只用 Swift 6 语法；UI 只用 SwiftUI（Finder 菜单/系统弹窗等平台强制场景除外）。
+- 不引入 SwiftData；不恢复 DistributedNotificationCenter；不使用 security-scoped bookmarks
+  （主应用非沙盒）。
+- `@AppLog` 用于结构化日志；重要动作/失败同时写 `DiagnosticLog`（纯文本、2MB 轮转）。
+- 配置写入要批量化，不要在一次用户操作里多次 `set`；版本号与数据合并进同一次写。
+
+## 性能敏感路径（改动前先看）
+
+- Finder 菜单：`cachedMenus` LRU 16、tag 按 `rid` 稳定复用、快照按 mtime 缓存。
+  不要在菜单构建里加逐项日志、读盘或重新渲染图标。
+- 图标：`Utils.tintedSymbol`（256）、`Utils.fileIcon`（128）、`Utils.customIcon`（64，按
+  `路径 + mtime`）以及扩展内按 mtime 的缩放缓存。新增图标路径必须走缓存并设上限。
+- 配置：`SharedSettings.setMany` 一次读-改-写；`AppState.save()` 一次写 5 个段。
+  避免「一个开关多次整文件写」。
+- 批量文件操作：隐藏、粘贴、移入废纸篓都在后台队列；不要把它们挪回主线程。
+- 诊断日志：常驻 `FileHandle`，每行只 `seek` 取大小；不要改回每行 open/stat/close。
+
+## 验证
+
+任何改动提交前至少跑：
+
+```bash
+xcodebuild -project IClick.xcodeproj -scheme IClick \
+  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+./scripts/smoke-test.sh
+```
+
+- 没有 XCTest target。纯逻辑测试写在 `Tests/main.swift`，并把它依赖的源文件加入
+  `scripts/smoke-test.sh` 的编译列表。
+- 涉及信号/崩溃路径时：先 `BUILD_DIR=.build ./scripts/smoke-test.sh` 编出 `.build/smoke`，
+  再手动运行 `.build/smoke --crash-test`（`smoke-test.sh` 本身不接受这个参数）。
+- 改 UI/菜单/配置后建议手动走一遍：右键菜单、设置页开关、扩展冷启动、双击应用开设置窗口。
+
+## 排障入口
+
+```bash
+# 主应用诊断日志
+~/Library/Application Support/IClick/diagnostics.log
+# 扩展诊断日志（App Group 容器）
+~/Library/Group Containers/group.33WRMMC62L.cn.anwen.IClick/diagnostics-extension.log
+
+# 扩展是否注册/启用（+ 表示启用）
+pluginkit -m -v -p com.apple.FinderSync | grep -i iclick
+
+# 是否注册了多个应用副本（菜单重复的根因）
+lsregister -dump | grep -E "^path:.*Iclick.app"
+
+# 登录项实际指向
+sfltool dumpbtm | grep -B7 -A2 "Bundle Identifier: cn.anwen.IClick"
+
+# 共享配置
+plutil -p ~/Library/Application\ Support/IClick/SharedSettings.plist
+```
+
+- **扩展不加载**：系统设置里启用；`directoryURLs == ["/"]`；快照存在且版本合理；
+  `ipc.sock` 存在；主应用日志里能看到对端 bundle/team。
+- **菜单出现两次**：LaunchServices 里有旧副本（旧 `build/`、xcarchive、旧 DerivedData）。
+  用 `lsregister -u <path>` 注销旧副本，再 `lsregister -f -R -trusted /Applications/Iclick.app`。
+- **配置不更新**：写配置时没带 `bumpVersion`，或扩展读的是旧快照；确认
+  `SharedSettings.setMany(..., bumpVersion: true)` / `AppState.sync()`。
+
+## 文档
+
+- 架构与故障模型（权威）：[ARCHITECTURE.md](ARCHITECTURE.md)
+- 贡献与不变量：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 用户可见变更：[CHANGELOG.md](CHANGELOG.md)
+- 使用说明：[README.md](README.md)

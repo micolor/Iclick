@@ -429,9 +429,29 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
             }
         }
 
-        // 3. 操作项（始终在最后）
+        // 3. 移动到常用目录：只在有选中项时出现，避免在空白处右键时堆菜单
+        if menuHasSelection(menuKind), let moveItem = createMoveToCommonDirMenuItem() {
+            applicationMenu.addItem(moveItem)
+        }
+
+        // 4. 操作项（始终在最后）
         for item in createActionMenuItems(for: menuKind) {
             applicationMenu.addItem(item)
+        }
+    }
+
+    /// 当前菜单是否有选中项。菜单构建与操作项显示共用同一判断，
+    /// 避免两处对 macOS 15 `selectedItemURLs()` 返回 nil 的处理再次漂移。
+    @MainActor
+    private func menuHasSelection(_ menuKind: FIMenuKind) -> Bool {
+        switch menuKind {
+        case .contextualMenuForItems:
+            return true
+        case .toolbarItemMenu:
+            let urls = FIFinderSyncController.default().selectedItemURLs() ?? cachedSelectedURLs
+            return !(urls?.isEmpty ?? true)
+        default:
+            return false
         }
     }
 
@@ -601,20 +621,9 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
 
     @MainActor @objc func createActionMenuItems(for menuKind: FIMenuKind) -> [NSMenuItem] {
         var actionMenuitems: [NSMenuItem] = []
-
-        let hasSelection: Bool
-        switch menuKind {
-        case .contextualMenuForItems:
-            hasSelection = true
-        case .toolbarItemMenu:
-            // macOS 15 上 selectedItemURLs() 在回调里可能返回 nil；菜单构建时
-            // 缓存的值（cachedSelectedURLs）才是可靠的。否则「要求选中文件」的操作
-            // 明明有选中项也会被藏掉，而 getTargets 却又拿得到路径。
-            let urls = FIFinderSyncController.default().selectedItemURLs() ?? cachedSelectedURLs
-            hasSelection = !(urls?.isEmpty ?? true)
-        default:
-            hasSelection = false
-        }
+        // macOS 15 上 selectedItemURLs() 在回调里可能返回 nil；menuHasSelection
+        // 会回退到菜单构建时缓存的 cachedSelectedURLs。
+        let hasSelection = menuHasSelection(menuKind)
 
         for item in appState.actions.filter(\.enabled) {
             // 要求选中文件的操作，在未选中时不显示
@@ -693,6 +702,60 @@ class FinderSyncExt: FIFinderSync, @unchecked Sendable {
 
         menuItem.submenu = submenu
         return menuItem
+    }
+
+    /// 「移动到常用目录」子菜单。由 `createMenuForToolbar` 在**有选中项**时调用，
+    /// 与「常用路径」子菜单共用 `showCommonDirs` 开关。
+    @MainActor
+    private func createMoveToCommonDirMenuItem() -> NSMenuItem? {
+        guard appState.showCommonDirs else { return nil }
+        let commonDirs = appState.cdirs.filter { $0.enabled }
+        guard !commonDirs.isEmpty else { return nil }
+
+        let menuItem = NSMenuItem()
+        menuItem.title = submenuTitle("moveToCommonDirs", fallback: String(localized: "Move to Favorite Folder"))
+        if let tinted = tintedSymbol(named: "arrow.right.circle.fill", color: .systemGreen, size: 16) {
+            menuItem.image = tinted
+        } else {
+            menuItem.image = menuSizedImage(NSWorkspace.shared.icon(for: .folder))
+        }
+
+        let submenu = NSMenu(title: "Move to Favorite Folder submenu")
+        for dir in commonDirs {
+            let item = NSMenuItem()
+            item.target = self
+            item.title = dir.name
+            item.subtitle = dir.url.path
+            item.action = #selector(moveToCommonDir(_:))
+            // rid 里带目标路径，主应用按前缀解析；与「打开常用路径」使用不同的前缀，
+            // 两者共用同一个 tag 映射也不会混淆操作。
+            let rid = "move-to:\(dir.url.path)"
+            let tag = tag(forRid: rid)
+            item.tag = tag
+            tagToPath[tag] = dir.url.path
+            if let tinted = tintedSymbol(named: "folder.fill", color: .systemGreen, size: 16) {
+                item.image = tinted
+            } else {
+                item.image = menuSizedImage(NSWorkspace.shared.icon(forFile: dir.url.path))
+            }
+            submenu.addItem(item)
+        }
+        menuItem.submenu = submenu
+        return menuItem
+    }
+
+    @objc dynamic func moveToCommonDir(_ menuItem: NSMenuItem) {
+        let tag = menuItem.tag
+        guard let rid = tagToId[tag] else {
+            logger.warning("moveToCommonDir: tag \(tag) 无对应 rid")
+            return
+        }
+        let target = getTargets()
+        guard !target.isEmpty else {
+            logger.warning("moveToCommonDir: getTargets 为空，跳过")
+            return
+        }
+        sendMessageToHost(MessagePayload(action: "move-to", target: target, rid: rid))
     }
 
     @objc dynamic func openCommonDir(_ menuItem: NSMenuItem) {

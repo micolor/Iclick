@@ -73,7 +73,7 @@ struct CommonDirsSettingTabView: View {
                     }
                 }
             } footer: {
-                Text("从右键菜单快速访问常用路径。")
+                Text("从右键菜单快速访问常用路径；选中文件后也可以直接移动到这些目录。")
             }
         }
         .formStyle(.grouped)

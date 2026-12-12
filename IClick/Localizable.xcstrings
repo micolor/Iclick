@@ -389,6 +389,22 @@
         }
       }
     },
+    "Move to Favorite Folder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Favorite Folder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动到常用路径"
+          }
+        }
+      }
+    },
     "Finder 右键菜单扩展，支持自定义应用打开文件夹，并提供常用操作。" : {
 
     },

@@ -23,6 +23,13 @@
 - `scripts/collect-diagnostics.sh`：一键打包诊断信息到桌面。
 - `ARCHITECTURE.md`、`CONTRIBUTING.md`、issue 模板。
 
+### Added
+
+- 「移动到常用路径」子菜单：选中文件后可直接把文件移到已配置的常用目录。
+  同名文件自动加序号、绝不覆盖；已在目标目录内或目标位于所选文件夹内部时跳过；
+  移动在后台执行，冲突/失败结果通过通知汇总。与「常用路径」子菜单共用
+  `showCommonDirs` 开关。
+
 ### Changed
 
 - 图标着色与系统文件/应用图标缓存加 LRU 上限（256 / 128 项），长时间运行不再无界增长。
@@ -84,6 +91,9 @@
 - `CLAUDE.md` 目录结构与文档引用同步到新布局，并删掉指向不存在文件（`QWEN.md`、
   `MenuItemClickable.swift`）的引用。
 
+- 配置变更的应用逻辑抽成纯函数 `SharedSettings.applying` / `removalValues(forKeys:)`；
+  冒烟测试新增断言：覆盖/新增键、`nil` 删除标记、版本号只 +1、不递增时不变、
+  没有版本键时从 1 开始、批量删除保留其它键。
 - 配置写入进一步批量化：`resetMenuItems`（操作项/顺序/开关/自定义子菜单名称图标）
   合并为一次原子写；剪切列表与剪贴板序号、粘贴后的清理、子菜单名称与图标、
   首次运行默认值、旧版迁移各由多次写合并为一次。
@@ -101,6 +111,9 @@
   与菜单栏。后台只传回值类型结果，`NSAppleScript` 仍只在主线程执行。
 
 ### Removed
+
+- 删除未使用的 Qwen / spec-kit 脚手架（`.qwen/`、`.specify/`）与过期规格目录 `specs/`；
+  `CLAUDE.md` 重写为唯一的代理规范，`.gitignore` 补上 `.DS_Store`。
 
 - 删除空的 SwiftData 残留文件 `Models.swift` / `ModelContainer.swift`：只剩注释，却仍被
   主应用和扩展两个 target 编译。
