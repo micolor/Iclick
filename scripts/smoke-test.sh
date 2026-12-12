@@ -10,15 +10,28 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${BUILD_DIR:-/tmp/iclick-smoke}"
 
-SWIFTC="${SWIFTC:-/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc}"
+# 优先跟随 xcode-select 当前选中的工具链。写死 /Applications/Xcode.app 会在 CI
+# 上出问题：runner 用 xcode-select 切到 26.3 后，这个路径仍指向默认的 16.4，
+# 用 6.1 的 swiftc 去编译 26.2 SDK 的 swiftinterface 会直接报错。
+# xcrun 被许可证门禁挡住时再回退到固定路径。
+SWIFTC="${SWIFTC:-}"
+if [ -z "$SWIFTC" ]; then
+    SWIFTC="$(xcrun --find swiftc 2>/dev/null || true)"
+fi
+if [ -z "$SWIFTC" ] || [ ! -x "$SWIFTC" ]; then
+    SWIFTC="/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+fi
 if [ ! -x "$SWIFTC" ]; then
     SWIFTC="$(command -v swiftc || true)"
 fi
 [ -n "$SWIFTC" ] || { echo "找不到 swiftc" >&2; exit 1; }
 
-SDK="${SDK:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}"
-if [ ! -d "$SDK" ]; then
-    SDK="$(xcrun --sdk macosx --show-sdk-path)"
+SDK="${SDK:-}"
+if [ -z "$SDK" ]; then
+    SDK="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
+fi
+if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+    SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
 fi
 [ -d "$SDK" ] || { echo "找不到 macOS SDK" >&2; exit 1; }
 

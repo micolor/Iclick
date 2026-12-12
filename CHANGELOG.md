@@ -136,6 +136,8 @@
   Swift 6.2 / `objectVersion = 90` 不匹配，`xcodebuild` 以 exit code 65 退出。
   CI 固定到镜像自带的 Xcode 26.3，失败时把关键错误回显成 annotation；工程本身
   是显式 `PBXGroup`，格式同时降到 `objectVersion = 77`，Xcode 16.4 与 27 都能打开。
+  `smoke-test.sh` 的 `swiftc` / SDK 也改为跟随 `xcode-select`，不再写死
+  `/Applications/Xcode.app`（否则会拿 16.4 的编译器去配 26.x 的 SDK）。
 - 更新包签名校验不再在 Team ID 缺失时放行：当前应用或新包任一边读不到 Team ID
   都拒绝安装（ad-hoc 签名包无法绕过）。
 - 文件类型、常用 App、右键菜单三个「重置」都加了确认框；重置右键菜单同时清除
